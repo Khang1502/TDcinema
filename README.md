@@ -51,4 +51,6 @@ Bộ test dùng cấu hình riêng trong `phpunit.xml`; kết quả test không 
 - [Bán vé và bắp nước tại quầy](docs/counter-sales.md)
 - [Nguồn ảnh phương thức thanh toán](docs/payment-method-logos.md)
 
-`.env`, dependency, file build, log, cache và file tải lên trong `storage` được loại khỏi Git. Mã nguồn không chứa dữ liệu khách hàng hoặc khóa truy cập của môi trường chạy.
+Kho Git có mã nguồn, tài liệu, bản build giao diện hiện tại và ảnh công khai của phim, rạp, khuyến mãi trong `storage/app/public`. Sau khi clone, chạy `php artisan storage:link` để các ảnh này hiển thị qua `/storage`.
+
+`.env`, thư viện cài đặt, log, cache, cơ sở dữ liệu cục bộ và mã QR của vé đã phát hành được loại khỏi Git. Các ảnh hoặc tệp tải lên sau này cần được kiểm tra trước khi thêm vào Git; không đưa dữ liệu khách hàng hoặc khóa truy cập lên kho công khai.

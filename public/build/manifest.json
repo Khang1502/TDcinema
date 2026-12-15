@@ -1,0 +1,23 @@
+{
+  "resources/css/app.css": {
+    "file": "assets/app-329un31v.css",
+    "src": "resources/css/app.css",
+    "isEntry": true,
+    "name": "app",
+    "names": [
+      "app.css"
+    ]
+  },
+  "resources/js/admin/ticket-scanner.js": {
+    "file": "assets/ticket-scanner-CuqqHViY.js",
+    "name": "ticket-scanner",
+    "src": "resources/js/admin/ticket-scanner.js",
+    "isEntry": true
+  },
+  "resources/js/app.js": {
+    "file": "assets/app-CJy8ASEk.js",
+    "name": "app",
+    "src": "resources/js/app.js",
+    "isEntry": true
+  }
+}
