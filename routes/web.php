@@ -20,6 +20,8 @@ use App\Http\Controllers\Customer\MovieController as CustomerMovieController;
 use App\Http\Controllers\Customer\PaymentController;
 use App\Http\Controllers\Customer\PromoController;
 use App\Http\Controllers\Customer\FakePaymentController;
+use App\Http\Controllers\Customer\VnPayIpnController;
+use App\Http\Controllers\Customer\VnPayReturnController;
 use App\Http\Controllers\Customer\AccountController;
 use App\Http\Controllers\Customer\StarShopController;
 use App\Http\Controllers\Customer\CinemaController as CustomerCinemaController;
@@ -30,6 +32,8 @@ use Illuminate\Support\Facades\Route;
 // Trang chủ (customer)
 Route::get('/', [CustomerHomeController::class, 'index'])
     ->name('home');
+Route::get('/booking/payment/vnpay/ipn', VnPayIpnController::class)
+    ->middleware('throttle:120,1')->name('booking.payment.vnpay.ipn');
 Route::get('/khuyen-mai', [PromoController::class, 'index'])->name('promotions.index');
 Route::get('/thanh-vien', [CustomerMembershipController::class, 'index'])->name('membership.index');
 Route::get('/account/membership', [CustomerMembershipController::class, 'index'])->middleware(['auth','verified','role:customer'])->name('customer.membership');
@@ -44,6 +48,8 @@ Route::get('/booking/payment/return', [FakePaymentController::class, 'return'])
     ->name('booking.payment.return');
 
 Route::middleware(['auth', 'verified', 'role:customer'])->group(function () {
+    Route::get('/booking/payment/vnpay/return', VnPayReturnController::class)
+        ->name('booking.payment.vnpay.return');
     Route::post('/booking/hold/{showtime}', [BookingController::class, 'hold'])
         ->whereNumber('showtime')
         ->name('booking.hold');
@@ -62,8 +68,6 @@ Route::middleware(['auth', 'verified', 'role:customer'])->group(function () {
         ->whereNumber('showtime')
         ->name('booking.payment.process');
 });
-Route::post('/booking/payment/ipn', [PaymentController::class, 'momoIpn'])
-    ->name('booking.payment.ipn');
 Route::get('/booking/options', [BookingController::class, 'bookingOptions'])->name('booking.options');
 Route::post('/booking/quick-intent', [BookingController::class, 'storeQuickIntent'])
     ->middleware('throttle:30,1')
@@ -97,8 +101,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('admin.permission:dashboard.view')->prefix('admin')->name('admin.')->group(function () {
         Route::get('/', fn () => redirect()->route('admin.dashboard'))->name('index');
         Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+        Route::middleware('admin.permission:showtimes.manage')->prefix('ticket-pricing')->name('ticket-pricing.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Admin\TicketPricingRuleController::class, 'index'])->name('index');
+            Route::get('create', [\App\Http\Controllers\Admin\TicketPricingRuleController::class, 'create'])->name('create');
+            Route::post('/', [\App\Http\Controllers\Admin\TicketPricingRuleController::class, 'store'])->name('store');
+            Route::get('{ticketPriceRule}/edit', [\App\Http\Controllers\Admin\TicketPricingRuleController::class, 'edit'])->name('edit');
+            Route::put('{ticketPriceRule}', [\App\Http\Controllers\Admin\TicketPricingRuleController::class, 'update'])->name('update');
+            Route::patch('{ticketPriceRule}', [\App\Http\Controllers\Admin\TicketPricingRuleController::class, 'toggle'])->name('toggle');
+        });
+        Route::get('cashier-shifts', [\App\Http\Controllers\Admin\CashierShiftController::class, 'index'])->name('cashier-shifts.index');
+        Route::post('cashier-shifts/open', [\App\Http\Controllers\Admin\CashierShiftController::class, 'open'])->name('cashier-shifts.open');
+        Route::post('cashier-shifts/{shift}/close', [\App\Http\Controllers\Admin\CashierShiftController::class, 'close'])->name('cashier-shifts.close');
         Route::prefix('payment-methods')->name('payment-methods.')->middleware('admin.permission:payment-methods.manage')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\PaymentMethodController::class, 'index'])->name('index');
+            Route::put('counter-transfer', [\App\Http\Controllers\Admin\PaymentMethodController::class, 'updateCounterTransfer'])->name('counter-transfer.update');
             Route::get('create', [\App\Http\Controllers\Admin\PaymentMethodController::class, 'create'])->name('create');
             Route::post('/', [\App\Http\Controllers\Admin\PaymentMethodController::class, 'store'])->name('store');
             Route::get('{paymentMethod}/edit', [\App\Http\Controllers\Admin\PaymentMethodController::class, 'edit'])->whereNumber('paymentMethod')->name('edit');
@@ -108,6 +124,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::prefix('payments')->name('payments.')->middleware('admin.permission:payments.manage')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\PaymentController::class, 'index'])->name('index');
             Route::get('export', [\App\Http\Controllers\Admin\PaymentController::class, 'export'])->name('export');
+            Route::post('{payment}/allocate', [\App\Http\Controllers\Admin\PaymentController::class, 'allocate'])
+                ->whereNumber('payment')->name('allocate');
             Route::get('{payment}', [\App\Http\Controllers\Admin\PaymentController::class, 'show'])->whereNumber('payment')->name('show');
         });
         Route::middleware('admin.permission:reports.view')->prefix('reports')->name('reports.')->group(function () {
@@ -179,6 +197,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('showtimes/schedule', [AdminShowtimeController::class, 'schedule'])->name('showtimes.schedule');
             Route::post('showtimes/clone-day', [AdminShowtimeController::class, 'cloneDay'])->name('showtimes.clone-day');
             Route::post('showtimes/refresh-schedule', [AdminShowtimeController::class, 'refreshSchedule'])->name('showtimes.refresh-schedule');
+            Route::post('showtime-cancellation-issues/{issue}/resolve',
+                [\App\Http\Controllers\Admin\ShowtimeCancellationIssueController::class, 'resolve'])
+                ->name('showtime-cancellation-issues.resolve');
         });
 
        // Quản lý ghế (ĐẶT CUSTOM ROUTES TRƯỚC)
@@ -201,22 +222,36 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // Quản lý vé
         Route::middleware('admin.permission:tickets.manage')->group(function () {
+            Route::post('tickets/lookup', [AdminTicketController::class, 'lookup'])->name('tickets.lookup');
             Route::get('tickets/member-search', [AdminTicketController::class, 'memberSearch'])->name('tickets.member-search');
+            Route::post('tickets/register-customer', [AdminTicketController::class, 'registerCustomer'])->name('tickets.register-customer');
             Route::get('tickets/member-promotions', [AdminTicketController::class, 'memberPromotions'])->name('tickets.member-promotions');
             Route::get('tickets/showtime-options', [AdminTicketController::class, 'showtimeOptions'])->name('tickets.showtime-options');
             Route::post('tickets/{ticket}/status', [AdminTicketController::class, 'updateStatus'])->name('tickets.status');
             Route::post('tickets/{ticket}/booking-checkin', [AdminTicketController::class, 'checkinBooking'])->name('tickets.booking-checkin');
+            Route::post('refunds/{refund}/approve', [\App\Http\Controllers\Admin\RefundController::class, 'approve'])->name('refunds.approve');
+            Route::post('refunds/{refund}/settle', [\App\Http\Controllers\Admin\RefundController::class, 'settle'])->name('refunds.settle');
             Route::resource('tickets', AdminTicketController::class)->except(['edit', 'update', 'destroy']);
         });
 
         Route::middleware('admin.permission:food-sales.manage')->prefix('food-orders')->name('food-orders.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\CounterFoodOrderController::class, 'index'])->name('index');
+            Route::post('/lookup', [\App\Http\Controllers\Admin\CounterFoodOrderController::class, 'lookup'])->name('lookup');
             Route::get('/create', [\App\Http\Controllers\Admin\CounterFoodOrderController::class, 'create'])->name('create');
             Route::post('/', [\App\Http\Controllers\Admin\CounterFoodOrderController::class, 'store'])->name('store');
+            Route::post('/{foodOrder}/refund-request', [\App\Http\Controllers\Admin\FoodRefundController::class, 'request'])
+                ->whereNumber('foodOrder')->name('refund-request');
             Route::get('/{foodOrder}', [\App\Http\Controllers\Admin\CounterFoodOrderController::class, 'show'])->whereNumber('foodOrder')->name('show');
+            Route::get('/{foodOrder}/receipt', [\App\Http\Controllers\Admin\CounterFoodOrderController::class, 'receipt'])->whereNumber('foodOrder')->name('receipt');
             Route::post('/{foodOrder}/fulfill', [\App\Http\Controllers\Admin\CounterFoodOrderController::class, 'fulfill'])->whereNumber('foodOrder')->name('fulfill');
             Route::post('/{foodOrder}/items/{item}/fulfill', [\App\Http\Controllers\Admin\CounterFoodOrderController::class, 'fulfillItem'])
                 ->whereNumber('foodOrder')->whereNumber('item')->name('items.fulfill');
+            Route::post('/{foodOrder}/items/{item}/components/{index}/fulfill', [\App\Http\Controllers\Admin\CounterFoodOrderController::class, 'fulfillComponent'])
+                ->whereNumber('foodOrder')->whereNumber('item')->whereNumber('index')->name('items.components.fulfill');
+        });
+        Route::middleware('admin.permission:food-sales.manage')->group(function () {
+            Route::post('food-refunds/{refund}/approve', [\App\Http\Controllers\Admin\FoodRefundController::class, 'approve'])->name('food-refunds.approve');
+            Route::post('food-refunds/{refund}/settle', [\App\Http\Controllers\Admin\FoodRefundController::class, 'settle'])->name('food-refunds.settle');
         });
 
         // Quản lý người dùng
@@ -235,6 +270,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         });
 
         // Quản lý dịch vụ/đồ ăn
+        Route::patch('foods/{food}/status', [AdminFoodItemController::class, 'updateStatus'])
+            ->middleware('admin.permission:foods.manage')->name('foods.status');
+        Route::patch('foods/{food}/visibility', [AdminFoodItemController::class, 'toggleVisibility'])
+            ->middleware('admin.permission:foods.manage')->name('foods.visibility');
         Route::resource('foods', AdminFoodItemController::class)->except(['show'])
             ->middleware('admin.permission:foods.manage');
 
@@ -274,6 +313,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
             return view('customer.dashboard.index');
         })->name('dashboard');
         Route::get('/tickets', [CustomerHomeController::class, 'ticketHistory'])->name('tickets');
+        Route::get('/tickets/{order}/print', \App\Http\Controllers\Customer\TicketPrintController::class)
+            ->whereNumber('order')->name('tickets.print');
+        Route::post('/tickets/{order}/resend', [CustomerHomeController::class, 'resendTicket'])
+            ->middleware('throttle:3,10')->whereNumber('order')->name('tickets.resend');
         Route::get('/notifications', [AccountController::class, 'notifications'])->name('notifications');
         Route::post('/notifications/read', [AccountController::class, 'markNotificationsRead'])->name('notifications.read');
         Route::get('/gifts', [AccountController::class, 'gifts'])->name('gifts');

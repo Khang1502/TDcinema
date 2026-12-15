@@ -43,7 +43,7 @@ class AdminSeatPricingTest extends TestCase
         $ticket = Ticket::create(['user_id' => User::factory()->create()->id, 'showtime_id' => $showtime->id,
             'seat_id' => $seat->id, 'price' => 80000, 'status' => 'confirmed', 'booked_at' => now()]);
         $ids = $room->seats()->pluck('id')->all();
-        $this->actingAs(User::factory()->create(['role' => 'manager']))
+        $this->actingAs(User::factory()->create(['role' => 'manager', 'cinema_id' => $room->cinema_id]))
             ->get(route('admin.seats.index', ['cinema_id' => $room->cinema_id, 'room_id' => $room->id]))
             ->assertOk()->assertSee('Giá vé theo loại ghế')->assertSee('Lưu giá theo loại ghế');
         $this->patch(route('admin.seats.type-prices', $room), ['scope' => 'room', 'fees' => $this->fees(5000)])

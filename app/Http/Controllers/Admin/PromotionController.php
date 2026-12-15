@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Promotion;
+use App\Models\Cinema;
 use App\Models\PromotionDisplaySetting;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class PromotionController extends Controller
@@ -39,7 +41,10 @@ class PromotionController extends Controller
         } elseif ($status === 'active') {
             $query->available();
         } elseif ($status === 'exhausted') {
-            $query->where('status', 'active')->whereDate('end_date', '>=', $today)->where('usage_limit', 0);
+            $query->where('status', 'active')->whereDate('end_date', '>=', $today)
+                ->where(fn ($q) => $q->where('usage_limit', 0)
+                    ->orWhere(fn ($budget) => $budget->whereNotNull('budget_limit_amount')
+                        ->whereColumn('budget_spent_amount', '>=', 'budget_limit_amount')));
         } elseif ($status === 'expired') {
             $query->where(function ($q) use ($today) {
                 $q->whereDate('end_date', '<', $today)
@@ -62,7 +67,7 @@ class PromotionController extends Controller
 
     public function create(): View
     {
-        return view('admin.promotions.create');
+        return view('admin.promotions.create', ['cinemas' => Cinema::orderBy('name')->get(['id', 'name'])]);
     }
 
     public function display(): View
@@ -94,21 +99,46 @@ class PromotionController extends Controller
     public function edit(Promotion $promotion): View
     {
         $this->checkCategory($promotion);
-        return view('admin.promotions.edit', compact('promotion'));
+        return view('admin.promotions.edit', ['promotion' => $promotion, 'cinemas' => Cinema::orderBy('name')->get(['id', 'name'])]);
     }
 
     public function update(Request $request, Promotion $promotion): RedirectResponse
     {
         $this->checkCategory($promotion);
         $data = $this->validated($request, $promotion->id);
+        $hasUsageLimit = array_key_exists('usage_limit', $data);
+        $originalUsageLimit = $data['usage_limit_original'] ?? null;
+        unset($data['usage_limit_original']);
         $oldThumbnail = $promotion->thumbnail;
+        $newThumbnail = null;
         unset($data['thumbnail'], $data['remove_thumbnail']);
         if ($request->hasFile('thumbnail')) {
-            $data['thumbnail'] = $this->handleThumbnail($request);
+            $newThumbnail = $this->handleThumbnail($request);
+            $data['thumbnail'] = $newThumbnail;
         } elseif ($request->boolean('remove_thumbnail')) {
             $data['thumbnail'] = null;
         }
-        $promotion->update($data);
+        try {
+            $query = Promotion::whereKey($promotion->id);
+            if ($hasUsageLimit) {
+                $originalUsageLimit === null
+                    ? $query->whereNull('usage_limit')
+                    : $query->where('usage_limit', $originalUsageLimit);
+            }
+            if (array_key_exists('budget_limit_amount', $data) && $data['budget_limit_amount'] !== null) {
+                $query->where('budget_spent_amount', '<=', $data['budget_limit_amount']);
+            }
+            if (! $query->update($data) && ! $query->exists()) {
+                if ($hasUsageLimit && (string) Promotion::whereKey($promotion->id)->value('usage_limit') !== (string) $originalUsageLimit) {
+                    throw ValidationException::withMessages(['usage_limit' => 'Số lượt sử dụng đã thay đổi khi bạn đang chỉnh sửa. Tải lại trang trước khi lưu.']);
+                }
+                throw ValidationException::withMessages(['budget_limit_amount' => 'Ngân sách phải lớn hơn hoặc bằng số tiền ưu đãi đã sử dụng.']);
+            }
+            $promotion->refresh();
+        } catch (\Throwable $exception) {
+            if ($newThumbnail) Storage::disk('public')->delete($newThumbnail);
+            throw $exception;
+        }
         if ($oldThumbnail !== $promotion->thumbnail) $this->deleteThumbnail($oldThumbnail);
 
         return redirect()->route('admin.promotions.index')->with('success', 'Đã cập nhật khuyến mãi.');
@@ -117,7 +147,9 @@ class PromotionController extends Controller
     public function destroy(Promotion $promotion): RedirectResponse
     {
         $this->checkCategory($promotion);
+        $thumbnail = $promotion->thumbnail;
         $promotion->delete();
+        $this->deleteThumbnail($thumbnail);
         return redirect()->route('admin.promotions.index')->with('success', 'Đã xóa khuyến mãi.');
     }
 
@@ -129,6 +161,9 @@ class PromotionController extends Controller
             'min_member_points' => $gift ? $request->input('min_member_points', 0) : 0,
             'show_on_home' => $gift ? false : $request->boolean('show_on_home', true),
         ]);
+        if (! $id || array_key_exists('stack_with_membership', $request->all())) {
+            $request->merge(['stack_with_membership' => $request->boolean('stack_with_membership')]);
+        }
         $uniqueCode = 'unique:promotions,code';
         if ($id) {
             $uniqueCode .= ',' . $id;
@@ -142,6 +177,8 @@ class PromotionController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'usage_limit' => ['nullable', 'integer', 'min:0'],
+            'usage_limit_original' => $id && array_key_exists('usage_limit', $request->all())
+                ? ['present', 'nullable', 'integer', 'min:0'] : ['sometimes', 'nullable', 'integer', 'min:0'],
             'status' => ['required', 'in:active,expired'],
             'thumbnail' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'remove_thumbnail' => ['sometimes', 'boolean'],
@@ -150,7 +187,18 @@ class PromotionController extends Controller
             'description' => ['nullable', 'string', 'max:2000'],
             'is_member_gift' => ['sometimes', 'boolean'],
             'min_member_points' => ['sometimes', 'integer', 'between:0,100000000'],
+            'minimum_order_amount' => ['sometimes', 'integer', 'between:0,100000000'],
+            'maximum_discount_amount' => ['nullable', 'integer', 'between:1,100000000'],
+            'cinema_id' => ['nullable', 'integer', 'exists:cinemas,id'],
+            'budget_limit_amount' => ['nullable', 'integer', 'between:1,1000000000000'],
+            'stack_with_membership' => ['boolean'],
+            'priority' => ['sometimes', 'integer', 'between:0,9999'],
         ]);
+
+        if ($id && isset($data['budget_limit_amount'])
+            && $data['budget_limit_amount'] < (int) Promotion::whereKey($id)->value('budget_spent_amount')) {
+            throw ValidationException::withMessages(['budget_limit_amount' => 'Ngân sách phải lớn hơn hoặc bằng số tiền ưu đãi đã sử dụng.']);
+        }
 
         return $data;
     }

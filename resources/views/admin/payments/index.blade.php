@@ -62,12 +62,22 @@
                 <tbody>
                 @foreach($payments as $payment)
                 @php($ticket = $payment->ticket)
+                @php($foodOrder = $payment->foodOrder)
                 <tr>
                     <td data-label="Giao dịch"><a class="pay-code" href="{{ route('admin.payments.show', array_merge($params, ['payment'=>$payment->id])) }}">#{{ $payment->id }}</a><small>{{ $date($payment->paid_at ?? $payment->created_at) }}</small>@if($ticket?->invoice)<small class="pay-invoice">{{ $ticket->invoice->invoice_code }}</small>@endif</td>
-                    <td data-label="Khách hàng"><strong>{{ $ticket?->user?->name ?? 'Không còn thông tin' }}</strong><small>{{ $ticket?->user?->email ?? '—' }}</small></td>
-                    <td data-label="Vé / phim"><strong>{{ $ticket?->showtime?->movie?->title ?? 'Không còn thông tin' }}</strong><small>Vé #{{ $payment->ticket_id }}@if($ticket?->seat) · Ghế {{ $ticket->seat->seat_row }}{{ $ticket->seat->seat_number }}@endif</small></td>
-                    <td data-label="Rạp / phòng"><strong>{{ $ticket?->showtime?->room?->cinema?->name ?? 'Không còn thông tin' }}</strong><small>{{ $ticket?->showtime?->room?->name ?? '—' }}</small></td>
-                    <td data-label="Thanh toán"><span class="ad-badge {{ $tones[$payment->status] ?? '' }}">{{ $statuses[$payment->status] ?? $payment->status }}</span><small>{{ $methods[$payment->method] ?? $payment->method }}</small></td>
+                    <td data-label="Khách hàng"><strong>{{ $ticket?->user?->name ?? $foodOrder?->user?->name ?? ($foodOrder ? 'Khách vãng lai' : 'Không còn thông tin') }}</strong><small>{{ $ticket?->user?->email ?? $foodOrder?->user?->email ?? '—' }}</small></td>
+                    <td data-label="Vé / phim"><strong>{{ $ticket?->showtime?->movie?->title ?? ($foodOrder ? 'Đơn bắp nước #'.$foodOrder->id : 'Không còn thông tin') }}</strong><small>@if($ticket)Vé #{{ $payment->ticket_id }}@if($ticket->seat) · Ghế {{ $ticket->seat->seat_row }}{{ $ticket->seat->seat_number }}@endif @else {{ $foodOrder?->items?->map(fn ($item) => $item->quantity.' × '.$item->displayName())->implode(', ') }} @endif</small></td>
+                    <td data-label="Rạp / phòng"><strong>{{ $ticket?->showtime?->room?->cinema?->name ?? $payment->order?->cinema?->name ?? $foodOrder?->order?->cinema?->name ?? 'Không còn thông tin' }}</strong><small>{{ $ticket?->showtime?->room?->name ?? '—' }}</small></td>
+                    <td data-label="Thanh toán">
+                        <span class="ad-badge {{ $tones[$payment->status] ?? '' }}">{{ $statuses[$payment->status] ?? $payment->status }}</span>
+                        <small>{{ $methods[$payment->method] ?? $payment->method }}</small>
+                        @if((float) $payment->approved_pending_amount > 0)
+                            <small>Chờ chi {{ $money($payment->approved_pending_amount) }}</small>
+                        @endif
+                        @if((float) $payment->settled_refund_amount > 0)
+                            <small>Đã hoàn {{ $money($payment->settled_refund_amount) }}</small>
+                        @endif
+                    </td>
                     <td class="pay-number" data-label="Số tiền"><strong class="pay-amount">{{ $money($payment->amount) }}</strong></td>
                     <td class="pay-action-cell"><a class="ad-button" href="{{ route('admin.payments.show', array_merge($params, ['payment'=>$payment->id])) }}" aria-label="Xem giao dịch #{{ $payment->id }}">@include('admin.partials.icon', ['name'=>'eye', 'size'=>16]) Xem</a></td>
                 </tr>

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class MembershipTransaction extends Model
 {
-    protected $fillable = ['user_id','invoice_id','actor_id','points','balance_after','description'];
+    protected $fillable = ['user_id','invoice_id','refund_request_id','actor_id','points','balance_after','description'];
     protected function casts(): array
     {
         return ['points'=>'integer','balance_after'=>'integer'];

@@ -35,6 +35,11 @@
 .pm-editor textarea { width:100%; min-width:0; resize:vertical; min-height:96px; border:1px solid #2d4964; border-radius:8px; padding:12px; font:12px/1.9 var(--font-vietnamese); }
 .pm-editor input[type=file] { width:100%; padding:10px; border:1px dashed #446584; border-radius:8px; background:#10273d; color:#b5cde6; }
 .pm-editor-row { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:18px; }
+.pm-bank-settings { display:grid; gap:16px; padding:20px; border:1px solid #345875; border-radius:12px; background:#0d2237; }
+.pm-bank-settings .pay-card-heading { margin:0; }
+.pm-bank-settings p { margin:0; color:#a7c1d9; font-size:12px; line-height:1.7; }
+.pm-bank-settings .pay-field select { width:100%;min-height:44px;padding:10px 12px;border:1px solid #42617e;border-radius:8px;background:#091b2f;color:#eef7ff;font-family:inherit;font-size:13px; }
+.pm-bank-settings .pay-field select:focus-visible { outline:2px solid #8bd2ff;outline-offset:2px; }
 .pm-enabled { display:flex; align-items:flex-start; gap:12px; padding:17px; border:1px solid #31516b; background:#152d42; border-radius:10px; cursor:pointer; }
 .pm-enabled input[type=checkbox] { flex:none; width:18px; height:18px; margin-top:2px; accent-color:#ff7154; }
 .pm-enabled strong { display:block; font-size:12px; color:#c7e0f7; }

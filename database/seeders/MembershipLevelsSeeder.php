@@ -9,9 +9,7 @@ class MembershipLevelsSeeder extends Seeder
 {
     public function run(): void
     {
-        MembershipLevel::truncate();
-
-        MembershipLevel::insert([
+        foreach ([
             [
                 'name'            => 'Thành viên mới',
                 'min_points'      => 0,
@@ -27,7 +25,9 @@ class MembershipLevelsSeeder extends Seeder
                 'min_points'      => 3000,
                 'discount_percent'=> 10,
             ],
-        ]);
+        ] as $level) {
+            MembershipLevel::firstOrCreate(['min_points' => $level['min_points']], $level);
+        }
     }
 }
 

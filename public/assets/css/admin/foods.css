@@ -1,12 +1,4 @@
-/* Source: resources/views/admin/foods/edit.blade.php */
-.svc-shell { color: #e2e8f0; font-family: var(--font-vietnamese); }
-    .svc-card { background: #0e1627; border: 1px solid #1f2937; border-radius: 14px; }
-    .svc-input { background: #0b1221; border: 1px solid #1f2937; border-radius: 10px; padding: 12px 14px; color: #e5e7eb; width: 100%; }
-    .svc-input:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
-    .svc-select { background: #0b1221; border: 1px solid #1f2937; border-radius: 10px; padding: 12px 12px; color: #e5e7eb; min-width: 160px; }
-    .svc-select:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
-
-/* Source: resources/views/admin/foods/index.blade.php */
+/* Shared product management styles. */
 .svc-shell { color: #e2e8f0; font-family: var(--font-vietnamese); }
     .svc-card { background: #0e1627; border: 1px solid #1f2937; border-radius: 14px; }
     .svc-input { background: #0b1221; border: 1px solid #1f2937; border-radius: 10px; padding: 12px 14px; color: #e5e7eb; width: 100%; }
@@ -18,6 +10,7 @@
     .badge { border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
     .badge-available { background: #0b3c2d; color: #22c55e; border: 1px solid #0f6142; }
     .badge-unavailable { background: #3b0d0d; color: #f87171; border: 1px solid #b91c1c; }
+    .badge-out-of-stock { background: #3b181b; color: #fda4af; border: 1px solid #be5560; }
     .svc-actions { display: flex; gap: 8px; justify-content: flex-end; }
     .svc-btn { width: 32px; height: 32px; border-radius: 10px; border: 1px solid #1f2937; background: #0b1221; color: #e2e8f0; display: grid; place-items: center; }
     .svc-btn:hover { background: #132038; border-color: #334155; }
@@ -25,12 +18,4 @@
         .svc-row { grid-template-columns: 1fr; align-items: start; }
         .svc-actions { justify-content: flex-start; }
     }
-
-/* Source: resources/views/admin/foods/create.blade.php */
-.svc-shell { color: #e2e8f0; font-family: var(--font-vietnamese); }
-    .svc-card { background: #0e1627; border: 1px solid #1f2937; border-radius: 14px; }
-    .svc-input { background: #0b1221; border: 1px solid #1f2937; border-radius: 10px; padding: 12px 14px; color: #e5e7eb; width: 100%; }
-    .svc-input:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
-    .svc-select { background: #0b1221; border: 1px solid #1f2937; border-radius: 10px; padding: 12px 12px; color: #e5e7eb; min-width: 160px; }
-    .svc-select:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
 

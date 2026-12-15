@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Cinema, Invoice, Movie, Payment, Room, Seat, Showtime, Ticket, User};
+use App\Models\{Cinema, FoodItem, FoodOrder, Invoice, Movie, Order, Payment, RefundRequest, Room, Seat, Showtime, Ticket, User};
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -34,6 +34,202 @@ class AdminPaymentManagementTest extends TestCase
         if (isset($attributes['created_at'])) $payment->forceFill(['created_at'=>$attributes['created_at']])->save();
 
         return $payment;
+    }
+
+    public function test_manager_can_record_complete_shared_capture_allocation_with_evidence(): void
+    {
+        $first = $this->ticket();
+        $cinema = $first->showtime->room->cinema;
+        $seat = Seat::create(['room_id' => $first->showtime->room_id,
+            'seat_row' => 'A', 'seat_number' => 2]);
+        $order = Order::create(['cinema_id' => $cinema->id, 'source' => 'online',
+            'status' => 'paid', 'total_amount' => 170000]);
+        $first->update(['order_id' => $order->id]);
+        $second = Ticket::create(['order_id' => $order->id, 'showtime_id' => $first->showtime_id,
+            'seat_id' => $seat->id, 'price' => 70000, 'status' => 'confirmed', 'booked_at' => now()]);
+        $food = FoodOrder::create(['order_id' => $order->id, 'ticket_id' => $first->id,
+            'total_price' => 30000, 'status' => 'completed']);
+        $payment = $this->payment($first, ['order_id' => $order->id,
+            'amount' => 170000, 'method' => 'bank_transfer']);
+        $lines = [
+            ['kind' => 'ticket', 'target_id' => $first->id, 'amount' => '70000.00'],
+            ['kind' => 'ticket', 'target_id' => $second->id, 'amount' => '70000.00'],
+            ['kind' => 'food', 'target_id' => $food->id, 'amount' => '30000.00'],
+        ];
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]);
+        $payload = ['reference' => 'ARCHIVE-HTTP-1',
+            'note' => '<script>alert(1)</script> Sao kê đã đối chiếu', 'lines' => $lines];
+
+        $this->actingAs($manager)->get(route('admin.payments.show', $payment))->assertOk()
+            ->assertSee('Phân bổ khoản thu')->assertSee(route('admin.payments.allocate', $payment));
+        $wrong = $payload;
+        $wrong['lines'][2]['amount'] = '20000.00';
+        $this->post(route('admin.payments.allocate', $payment), $wrong)
+            ->assertSessionHasErrors('allocation');
+        $this->assertDatabaseCount('payment_allocations', 0);
+
+        $staff = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id,
+            'admin_permissions' => ['payments.manage']]);
+        $this->actingAs($staff)->post(route('admin.payments.allocate', $payment), $payload)
+            ->assertForbidden();
+        $otherCinema = Cinema::create(['name' => 'Rạp xa', 'address' => 'Test', 'city' => 'HCM']);
+        $remote = User::factory()->create(['role' => 'manager', 'cinema_id' => $otherCinema->id]);
+        $this->actingAs($remote)->post(route('admin.payments.allocate', $payment), $payload)
+            ->assertForbidden();
+
+        $this->actingAs($manager)->post(route('admin.payments.allocate', $payment), $payload)
+            ->assertSessionHas('success');
+        $this->assertDatabaseCount('payment_allocations', 3);
+        $this->get(route('admin.payments.show', $payment))->assertOk()
+            ->assertSee('ARCHIVE-HTTP-1')
+            ->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)
+            ->assertDontSee('<script>alert(1)</script>', false)
+            ->assertDontSee(route('admin.payments.allocate', $payment));
+    }
+
+    public function test_movie_filter_and_export_include_a_capture_allocated_to_a_second_movie(): void
+    {
+        $customer = User::factory()->create(['role' => 'customer']);
+        $cinema = Cinema::create(['name' => 'Rạp phân bổ nhiều phim', 'address' => 'Test', 'city' => 'HCM']);
+        $firstMovie = Movie::create(['title' => 'Phim đầu', 'duration' => 90, 'status' => 'now_showing']);
+        $secondMovie = Movie::create(['title' => 'Phim sau', 'duration' => 90, 'status' => 'now_showing']);
+        $first = $this->ticket($customer, $cinema, $firstMovie);
+        $second = $this->ticket($customer, $cinema, $secondMovie);
+        $order = Order::create(['cinema_id' => $cinema->id, 'user_id' => $customer->id,
+            'source' => 'online', 'status' => 'paid', 'total_amount' => 140000]);
+        $first->update(['order_id' => $order->id]);
+        $second->update(['order_id' => $order->id]);
+        $payment = $this->payment($first, ['order_id' => $order->id, 'amount' => 140000]);
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]);
+
+        $this->actingAs($manager)->post(route('admin.payments.allocate', $payment), [
+            'reference' => 'TWO-MOVIES-1', 'note' => 'Chứng từ QA hai phim',
+            'lines' => [
+                ['kind' => 'ticket', 'target_id' => $first->id, 'amount' => '70000.00'],
+                ['kind' => 'ticket', 'target_id' => $second->id, 'amount' => '70000.00'],
+            ],
+        ])->assertSessionHas('success');
+
+        $filters = ['movie_id' => $secondMovie->id];
+        $this->get(route('admin.payments.index', $filters))->assertOk()
+            ->assertViewHas('payments', fn ($rows) => $rows->total() === 1
+                && $rows->first()->id === $payment->id);
+        $csv = $this->get(route('admin.payments.export', $filters))->assertOk()->streamedContent();
+        $this->assertStringContainsString('#'.$payment->id, $csv);
+    }
+
+    public function test_staff_and_manager_only_see_payments_of_their_assigned_cinema(): void
+    {
+        $localTicket = $this->ticket();
+        $remoteTicket = $this->ticket();
+        $local = $this->payment($localTicket);
+        $remote = $this->payment($remoteTicket);
+        $localCinema = $localTicket->showtime->room->cinema;
+        $remoteCinema = $remoteTicket->showtime->room->cinema;
+        $foodSale = Order::create(['cinema_id' => $localCinema->id, 'source' => 'counter', 'status' => 'paid', 'total_amount' => 25000]);
+        $foodOrder = FoodOrder::create(['order_id' => $foodSale->id, 'total_price' => 25000, 'status' => 'completed']);
+        $foodItem = FoodItem::create(['name' => 'Bắp đối soát', 'price' => 25000, 'status' => 'available']);
+        $foodOrder->items()->create(['food_item_id' => $foodItem->id, 'quantity' => 1, 'price' => 25000]);
+        $foodPayment = Payment::create(['order_id' => $foodSale->id, 'food_order_id' => $foodOrder->id,
+            'amount' => 25000, 'method' => 'cash', 'status' => 'paid', 'paid_at' => now()]);
+
+        foreach (['staff', 'manager'] as $role) {
+            $actor = User::factory()->create(['role' => $role, 'cinema_id' => $localCinema->id,
+                'admin_permissions' => ['dashboard.view', 'payments.manage']]);
+            $this->actingAs($actor)->get(route('admin.payments.index'))->assertOk()
+                ->assertViewHas('payments', fn ($rows) => $rows->total() === 2
+                    && $rows->pluck('id')->sort()->values()->all() === collect([$local->id, $foodPayment->id])->sort()->values()->all());
+            $this->get(route('admin.payments.index', ['cinema_id' => $localCinema->id]))->assertOk()
+                ->assertViewHas('payments', fn ($rows) => $rows->total() === 2);
+            $this->get(route('admin.payments.index', ['q' => strtolower(str_replace('-', '', $foodSale->public_code))]))->assertOk()
+                ->assertViewHas('payments', fn ($rows) => $rows->total() === 1 && $rows->first()->id === $foodPayment->id);
+            $this->get(route('admin.payments.show', $remote))->assertForbidden();
+            $this->get(route('admin.payments.show', $foodPayment))->assertOk()
+                ->assertSee('Đơn bắp nước #'.$foodOrder->id)->assertSee('Bắp đối soát')
+                ->assertSee($foodSale->receiptCode());
+            $this->get(route('admin.payments.index', ['cinema_id' => $remoteCinema->id]))->assertForbidden();
+            $csv = $this->get(route('admin.payments.export'))->assertOk()->streamedContent();
+            $this->assertStringContainsString('#'.$local->id, $csv);
+            $this->assertStringNotContainsString('#'.$remote->id.',', $csv);
+        }
+        $this->actingAs(User::factory()->create(['role' => 'staff', 'cinema_id' => null,
+            'admin_permissions' => ['dashboard.view', 'payments.manage']]))
+            ->get(route('admin.payments.index'))->assertForbidden();
+    }
+
+    public function test_legacy_counter_food_payments_follow_seller_cinema_for_list_detail_and_export(): void
+    {
+        $local = Cinema::create(['name' => 'Rạp địa phương', 'address' => 'Test', 'city' => 'HCM']);
+        $remote = Cinema::create(['name' => 'Rạp khác', 'address' => 'Test', 'city' => 'HCM']);
+        $localSeller = User::factory()->create(['role' => 'staff', 'cinema_id' => $local->id]);
+        $remoteSeller = User::factory()->create(['role' => 'staff', 'cinema_id' => $remote->id]);
+        $localFood = FoodOrder::create(['sold_by' => $localSeller->id, 'total_price' => 25000, 'status' => 'completed']);
+        $remoteFood = FoodOrder::create(['sold_by' => $remoteSeller->id, 'total_price' => 30000, 'status' => 'completed']);
+        $localPayment = Payment::create(['food_order_id' => $localFood->id, 'amount' => 25000,
+            'method' => 'cash', 'status' => 'paid', 'paid_at' => now()]);
+        $remotePayment = Payment::create(['food_order_id' => $remoteFood->id, 'amount' => 30000,
+            'method' => 'cash', 'status' => 'paid', 'paid_at' => now()]);
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $local->id,
+            'admin_permissions' => ['dashboard.view', 'payments.manage']]);
+
+        $this->actingAs($manager)->get(route('admin.payments.index'))->assertOk()
+            ->assertViewHas('payments', fn ($rows) => $rows->pluck('id')->all() === [$localPayment->id]);
+        $this->get(route('admin.payments.show', $localPayment))->assertOk();
+        $this->get(route('admin.payments.show', $remotePayment))->assertForbidden();
+        $csv = $this->get(route('admin.payments.export'))->assertOk()->streamedContent();
+        $this->assertStringContainsString('#'.$localPayment->id.',', $csv);
+        $this->assertStringNotContainsString('#'.$remotePayment->id.',', $csv);
+    }
+
+    public function test_unlinked_payment_does_not_display_unrelated_payments_as_related(): void
+    {
+        $first = Payment::create(['amount' => 10000, 'method' => 'cash', 'status' => 'paid']);
+        Payment::create(['amount' => 20000, 'method' => 'cash', 'status' => 'paid']);
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->get(route('admin.payments.show', $first))->assertOk()
+            ->assertViewHas('relatedPayments', fn ($rows) => $rows->pluck('id')->all() === [$first->id]);
+    }
+
+    public function test_related_payments_do_not_reveal_remote_order_linked_to_same_ticket(): void
+    {
+        $localTicket = $this->ticket();
+        $localPayment = $this->payment($localTicket);
+        $remote = Cinema::create(['name' => 'Rạp khác', 'address' => 'Test', 'city' => 'HCM']);
+        $remoteOrder = Order::create(['cinema_id' => $remote->id, 'source' => 'counter',
+            'status' => 'paid', 'total_amount' => 30000]);
+        $remotePayment = $this->payment($localTicket, ['order_id' => $remoteOrder->id, 'amount' => 30000]);
+        $manager = User::factory()->create(['role' => 'manager',
+            'cinema_id' => $localTicket->showtime->room->cinema_id,
+            'admin_permissions' => ['dashboard.view', 'payments.manage']]);
+
+        $this->actingAs($manager)->get(route('admin.payments.show', $localPayment))->assertOk()
+            ->assertViewHas('relatedPayments', fn ($rows) => $rows->pluck('id')->all() === [$localPayment->id]);
+        $this->get(route('admin.payments.show', $remotePayment))->assertForbidden();
+    }
+
+    public function test_history_shows_approved_refund_without_rewriting_original_receipt(): void
+    {
+        $ticket = $this->ticket();
+        $payment = $this->payment($ticket);
+        $refund = RefundRequest::create(['ticket_id' => $ticket->id, 'payment_id' => $payment->id,
+            'cinema_id' => $ticket->showtime->room->cinema_id, 'amount' => 70000,
+            'status' => 'approved', 'reason' => 'Khách đổi lịch trước giờ chiếu', 'approved_at' => now()]);
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->get(route('admin.payments.index'))->assertOk()
+            ->assertViewHas('summary', fn ($summary) => (float) $summary->paid_amount === 70000.0
+                && (float) $summary->refunded_amount === 0.0)
+            ->assertSee('Chờ chi 70.000');
+        $this->get(route('admin.payments.show', $payment))->assertOk()
+            ->assertSee('Khách đổi lịch trước giờ chiếu')->assertSee('Khoản hoàn đã duyệt');
+        $refund->update(['status' => 'succeeded', 'settled_at' => now()]);
+        $this->get(route('admin.payments.index'))->assertOk()
+            ->assertViewHas('summary', fn ($summary) => (float) $summary->refunded_amount === 0.0);
+        $refund->update(['settled_by' => auth()->id(), 'settlement_reference' => 'BANK-REF-456']);
+        $this->get(route('admin.payments.index'))->assertOk()
+            ->assertViewHas('summary', fn ($summary) => (float) $summary->refunded_amount === 70000.0)
+            ->assertSee('Đã hoàn 70.000');
+        $this->assertSame('paid', $payment->fresh()->status);
     }
 
     public function test_summary_counts_each_payment_once_and_keeps_failed_amounts_out_of_paid_totals(): void
@@ -143,16 +339,20 @@ class AdminPaymentManagementTest extends TestCase
         $this->get(route('admin.payments.index'))->assertRedirectToRoute('login');
         $paths = [route('admin.payments.index'), route('admin.payments.show', $payment), route('admin.payments.export')];
         foreach ([['role'=>'customer'], ['role'=>'staff'], ['role'=>'manager', 'admin_permissions'=>['dashboard.view']], ['role'=>'admin', 'status'=>'blocked']] as $attributes) {
-            $this->actingAs(User::factory()->create($attributes));
-            foreach ($paths as $path) $this->get($path)->assertForbidden();
+            $actor = User::factory()->create($attributes);
+            foreach ($paths as $path) $this->actingAs($actor)->get($path)->assertForbidden();
         }
         foreach (['admin','manager'] as $role) {
-            $this->actingAs(User::factory()->create(['role'=>$role]))->get($paths[0])->assertOk()->assertSee($paths[0]);
+            $this->actingAs(User::factory()->create(['role'=>$role, 'cinema_id'=>$payment->ticket->showtime->room->cinema_id]))
+                ->get($paths[0])->assertOk()->assertSee($paths[0]);
         }
-        $this->actingAs(User::factory()->create(['role'=>'staff', 'admin_permissions'=>['dashboard.view','payments.manage']]))
+        $this->actingAs(User::factory()->create(['role'=>'staff', 'cinema_id'=>$payment->ticket->showtime->room->cinema_id,
+            'admin_permissions'=>['dashboard.view','payments.manage']]))
             ->get($paths[1])->assertOk()->assertDontSee(route('admin.tickets.show', $payment->ticket_id))->assertDontSee(route('admin.reports.index'));
         $this->get($paths[2])->assertOk();
-        $this->actingAs(User::factory()->create(['role'=>'staff']))->get(route('admin.dashboard'))->assertOk()->assertDontSee($paths[0]);
+        $this->actingAs(User::factory()->create(['role'=>'staff',
+            'cinema_id'=>$payment->ticket->showtime->room->cinema_id]))
+            ->get(route('admin.dashboard'))->assertOk()->assertDontSee($paths[0]);
     }
 
     public function test_invalid_filters_are_rejected_and_empty_state_is_readable(): void

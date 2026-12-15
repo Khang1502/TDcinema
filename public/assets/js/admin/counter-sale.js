@@ -2,6 +2,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const form = document.querySelector('[data-counter-form]');
     if (!form) return;
     const maxSeats = Number(form.dataset.maxSeats || 8);
+    const preferredCinemaId = form.dataset.shiftCinemaId || '';
+    const saleModeInputs = [...form.querySelectorAll('input[name="sale_mode"]')];
+    const isFoodOnly = () => saleModeInputs.some(input => input.value === 'food' && input.checked);
 
     const filters = Object.fromEntries(
         ['movie', 'cinema', 'room', 'date', 'showtime'].map(key => [key, form.querySelector(`[data-filter="${key}"]`)])
@@ -57,7 +60,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!response.ok) throw new Error('Unable to load showtimes');
                 const data = await response.json();
                 if (version !== filterVersion) return;
-                fillSelect(filters[key], placeholder, data.options || [], selected[key]);
+                let options = data.options || [];
+                if (key === 'cinema' && preferredCinemaId) {
+                    options = [...options].sort((first, second) =>
+                        Number(String(second.value) === preferredCinemaId) - Number(String(first.value) === preferredCinemaId)
+                    ).map(option => String(option.value) === preferredCinemaId
+                        ? { ...option, label: `${option.label} · Ca đang trực` } : option);
+                }
+                fillSelect(filters[key], placeholder, options,
+                    selected[key] || (key === 'cinema' ? preferredCinemaId : ''));
                 updateSeatVisibility();
                 if (!filters[key].value) break;
             } catch (error) {
@@ -195,26 +206,200 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const seatInputs = [...form.querySelectorAll('input[name="seat_ids[]"]')];
     const foodInputs = [...form.querySelectorAll('[data-food-quantity]')];
-    const money = value => `${new Intl.NumberFormat('vi-VN').format(value)}đ`;
+    const money = value => `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(value)}đ`;
+    function setSeatPrices(prices = {}) {
+        seatInputs.forEach(input => {
+            const quoted = prices[String(input.value)];
+            const price = Number.isSafeInteger(quoted) && quoted >= 0 ? quoted : Number(input.dataset.guestPrice);
+            input.dataset.price = String(price);
+            const label = input.closest('.counter-seat');
+            const code = input.dataset.code;
+            if (label) {
+                label.title = `${code} · ${money(price)}${input.disabled ? ' · Không khả dụng' : ''}`;
+                const displayed = label.querySelector('.counter-seat__price');
+                if (displayed && !input.disabled) displayed.textContent = money(price);
+            }
+            input.setAttribute('aria-label', `Ghế ${code}, ${new Intl.NumberFormat('vi-VN').format(price)} đồng${input.disabled ? ', không khả dụng' : ''}`);
+        });
+        updateSeats();
+    }
     let seatTotal = 0;
     let foodTotal = 0;
     let promotions = [];
     let membershipBenefit = null;
+    let amountDue = 0;
+    let transferHasFraction = false;
+    const cashInput = form.querySelector('[data-counter-cash-received]');
+    const paymentMethods = [...form.querySelectorAll('[data-counter-payment-method]')];
+    const transferMethodInput = paymentMethods.find(input => input.value === 'bank_transfer');
+    let transferAvailable = !!transferMethodInput && !transferMethodInput.disabled;
+    const cashPanel = form.querySelector('[data-counter-cash-panel]');
+    const transferPanel = form.querySelector('[data-counter-transfer-panel]');
+    const transferQr = form.querySelector('[data-counter-transfer-qr]');
+    const transferAmount = form.querySelector('[data-counter-transfer-amount]');
+    const transferConfirmed = form.querySelector('[data-counter-transfer-confirmed]');
+    function selectedPaymentMethod() {
+        return paymentMethods.find(input => input.checked && !input.disabled)?.value || '';
+    }
+    function updatePayment() {
+        const method = selectedPaymentMethod();
+        const isCash = method === 'cash';
+        const isTransfer = method === 'bank_transfer';
+        const isComplimentary = (seatTotal > 0 || foodTotal > 0) && amountDue === 0;
+        transferHasFraction = amountDue > 0 && Math.round(amountDue * 100) % 100 !== 0;
+        const complimentaryNotice = form.querySelector('[data-counter-complimentary]');
+        if (complimentaryNotice) complimentaryNotice.hidden = !isComplimentary;
+        if (cashPanel) cashPanel.hidden = !isCash || isComplimentary;
+        if (cashInput) {
+            cashInput.disabled = !isCash;
+            cashInput.required = isCash && !isComplimentary;
+            if (isCash && isComplimentary) cashInput.value = '0';
+        }
+        if (transferPanel) transferPanel.hidden = !isTransfer || isComplimentary;
+        if (transferConfirmed) {
+            transferConfirmed.disabled = !isTransfer || isComplimentary || transferHasFraction;
+            transferConfirmed.required = isTransfer && !isComplimentary && !transferHasFraction;
+        }
+        if (transferAmount) transferAmount.value = isTransfer && amountDue > 0 && !transferHasFraction ? String(Math.round(amountDue)) : '';
+        const fractionalNotice = form.querySelector('[data-counter-transfer-fractional]');
+        if (fractionalNotice) fractionalNotice.hidden = !isTransfer || !transferHasFraction;
+        const due = form.querySelector('[data-counter-transfer-due]');
+        if (due) due.textContent = money(amountDue);
+        if (transferQr && transferPanel?.dataset.qrTemplate) {
+            const showQr = isTransfer && amountDue > 0 && !transferHasFraction;
+            transferQr.hidden = !showQr;
+            form.querySelector('[data-counter-transfer-empty]').hidden = showQr || transferHasFraction;
+            form.querySelector('[data-counter-transfer-error]').hidden = true;
+            if (showQr) {
+                const url = new URL(transferPanel.dataset.qrTemplate);
+                url.searchParams.set('amount', String(Math.round(amountDue)));
+                const nextQrUrl = url.toString();
+                if (transferQr.getAttribute('src') !== nextQrUrl) {
+                    if (transferConfirmed) transferConfirmed.checked = false;
+                    transferQr.src = nextQrUrl;
+                }
+            } else {
+                if (transferConfirmed) transferConfirmed.checked = false;
+                transferQr.removeAttribute('src');
+            }
+        }
+        const submit = form.querySelector('[data-counter-submit]');
+        if (submit) submit.textContent = isFoodOnly() ? (isComplimentary ? 'Xác nhận đơn bắp nước 0 đ'
+            : (isTransfer ? 'Xác nhận đã nhận chuyển khoản và tạo đơn bắp nước' : 'Xác nhận đã thu tiền và tạo đơn bắp nước'))
+            : (isComplimentary ? 'Xác nhận đơn 0 đ và tạo vé'
+                : (isTransfer ? 'Xác nhận đã nhận chuyển khoản và tạo vé' : 'Xác nhận đã thu tiền và tạo vé'));
+    }
+    paymentMethods.forEach(input => input.addEventListener('change', () => { updatePayment(); syncSaleSubmit(); }));
+    transferQr?.addEventListener('error', () => {
+        transferQr.hidden = true;
+        form.querySelector('[data-counter-transfer-error]').hidden = false;
+    });
+    const bankSettings = document.querySelector('[data-counter-bank-settings]');
+    const bankSettingsForm = bankSettings?.querySelector('[data-counter-bank-form]');
+    form.querySelector('[data-open-transfer-settings]')?.addEventListener('click', () => bankSettings?.showModal());
+    bankSettings?.querySelectorAll('[data-close-transfer-settings]').forEach(button => {
+        button.addEventListener('click', () => bankSettings.close());
+    });
+    bankSettingsForm?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const status = bankSettingsForm.querySelector('[data-counter-bank-status]');
+        const saveButton = bankSettingsForm.querySelector('[data-counter-bank-save]');
+        status.textContent = 'Đang lưu thông tin chuyển khoản…';
+        status.classList.remove('is-error');
+        saveButton.disabled = true;
+        try {
+            const response = await fetch(bankSettingsForm.dataset.updateUrl, {
+                method: 'POST',
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+                body: new FormData(bankSettingsForm),
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(Object.values(result.errors || {}).flat().join(' ') || result.message || 'Không lưu được thông tin chuyển khoản.');
+            const transferChoice = paymentMethods.find(input => input.value === 'bank_transfer');
+            if (transferChoice) {
+                transferAvailable = !!result.enabled;
+                transferChoice.disabled = !transferAvailable;
+                transferChoice.checked = transferAvailable;
+            }
+            if (!result.enabled) {
+                const cashChoice = paymentMethods.find(input => input.value === 'cash' && !input.disabled);
+                if (cashChoice) cashChoice.checked = true;
+            }
+            if (transferPanel) {
+                if (result.qr_template) transferPanel.dataset.qrTemplate = result.qr_template;
+                else delete transferPanel.dataset.qrTemplate;
+            }
+            if (transferConfirmed) transferConfirmed.checked = false;
+            form.querySelector('[data-counter-bank-bin]').textContent = result.bank_bin;
+            form.querySelector('[data-counter-transfer-bank-bin]').value = result.bank_bin;
+            form.querySelector('[data-counter-bank-account]').textContent = result.bank_account;
+            form.querySelector('[data-counter-bank-name]').textContent = result.bank_account_name;
+            form.querySelector('[data-counter-transfer-bank-account]').value = result.bank_account;
+            form.querySelector('[data-counter-transfer-choice-status]').textContent = result.enabled
+                ? 'Quét VietQR có sẵn số tiền cần trả.' : 'Đang tạm dừng.';
+            if (!result.enabled && transferQr) transferQr.removeAttribute('src');
+            updatePayment();
+            syncSaleSubmit();
+            status.textContent = result.message;
+        } catch (error) {
+            status.classList.add('is-error');
+            status.textContent = error.message || 'Không lưu được thông tin chuyển khoản.';
+        } finally {
+            saveButton.disabled = false;
+        }
+    });
+    function updateCash() {
+        if (!cashInput) return;
+        const received = Math.max(0, Number(cashInput.value) || 0);
+        form.querySelector('[data-counter-cash-due]').textContent = money(amountDue);
+        form.querySelector('[data-counter-cash-change]').textContent = money(Math.max(0, received - amountDue));
+        const short = Math.max(0, amountDue - received);
+        form.querySelector('[data-counter-cash-short]').textContent = money(short);
+        form.querySelector('[data-counter-cash-short-line]').hidden = short === 0;
+    }
+    cashInput?.addEventListener('input', updateCash);
+    function estimatedPromoDiscount(promotion, subtotal, memberDiscount = 0) {
+        const basis = Math.max(0, subtotal - (promotion.stack_with_membership ? memberDiscount : 0));
+        return Math.round(Math.min(basis, promotion.maximum_discount_amount || Infinity,
+            promotion.type === 'percent' ? basis * promotion.value / 100 : promotion.value));
+    }
     function updateGrandTotal() {
-        const subtotal = seatTotal + foodTotal;
+        const ticketSubtotal = isFoodOnly() ? 0 : seatTotal;
+        const subtotal = ticketSubtotal + foodTotal;
+        form.querySelector('[data-counter-seat-subtotal]').textContent = money(ticketSubtotal);
+        form.querySelector('[data-counter-food-subtotal]').textContent = money(foodTotal);
+        form.querySelector('[data-counter-subtotal]').textContent = money(subtotal);
         const isMember = form.querySelector('input[name="customer_type"][value="member"]')?.checked
             && form.querySelector('[data-member-id]')?.value;
+        const tierDiscount = isMember ? Math.round(subtotal * (membershipBenefit?.discount_percent || 0) / 100) : 0;
+        const promotionInputs = form.querySelectorAll('input[name="promo_code"]');
+        promotionInputs.forEach(input => {
+            const item = promotions.find(promo => promo.code === input.value);
+            input.disabled = !!item && (subtotal < Number(item.minimum_order_amount || 0)
+                || (item.cinema_id && String(item.cinema_id) !== String(isFoodOnly() ? preferredCinemaId : filters.cinema.value))
+                || (item.budget_limit_amount !== null
+                    && Number(item.budget_spent_amount || 0) + estimatedPromoDiscount(item, subtotal, tierDiscount) > Number(item.budget_limit_amount)));
+            input.closest('label')?.classList.toggle('is-unavailable', input.disabled);
+            if (input.disabled) input.checked = false;
+        });
+        if (promotionInputs.length && !form.querySelector('input[name="promo_code"]:checked')) promotionInputs[0].checked = true;
         const code = form.querySelector('input[name="promo_code"]:checked')?.value || '';
         const promotion = isMember ? promotions.find(item => item.code === code) : null;
         const discount = promotion
-            ? Math.round(Math.min(subtotal, promotion.type === 'percent' ? subtotal * promotion.value / 100 : promotion.value))
-            : isMember ? Math.round(seatTotal * (membershipBenefit?.discount_percent || 0) / 100) : 0;
+            ? (promotion.stack_with_membership ? tierDiscount : 0) + estimatedPromoDiscount(promotion, subtotal, tierDiscount)
+            : tierDiscount;
         const line = form.querySelector('[data-counter-discount-line]');
-        line.hidden = discount <= 0;
+        line.hidden = !promotion && discount <= 0;
         form.querySelector('[data-counter-discount-label]').textContent = promotion
-            ? `Mã ${promotion.code}` : `Ưu đãi hạng ${membershipBenefit?.level || 'thành viên'}`;
+            ? `${promotion.stack_with_membership ? 'Ưu đãi hạng + ' : ''}Mã ${promotion.code}` : `Ưu đãi hạng ${membershipBenefit?.level || 'thành viên'}`;
         form.querySelector('[data-counter-discount]').textContent = `−${money(discount)}`;
-        form.querySelector('[data-counter-grand-total]').textContent = money(Math.max(0, subtotal - discount));
+        amountDue = Math.round(Math.max(0, subtotal - discount) * 100) / 100;
+        const quotedAmount = form.querySelector('[data-counter-quoted-amount]');
+        if (quotedAmount) quotedAmount.value = String(Math.round(amountDue));
+        form.querySelector('[data-counter-grand-total]').textContent = money(amountDue);
+        updateCash();
+        updatePayment();
     }
     function updateSeats() {
         const selected = seatInputs.filter(input => input.checked && !input.disabled);
@@ -237,15 +422,27 @@ document.addEventListener('DOMContentLoaded', () => {
     }));
     updateSeats();
     function updateFood() {
-        foodTotal = foodInputs.reduce((sum, input) => sum + Math.max(0, Number(input.value) || 0) * Number(input.dataset.price), 0);
+        const foodTotalCents = foodInputs.reduce((sum, input) => {
+            const unitCents = isFoodOnly() ? Number(input.dataset.priceCents) : Number(input.dataset.price) * 100;
+            const label = input.closest('.counter-food-card')?.querySelector('[data-food-unit-price]');
+            if (label) label.textContent = `${money(unitCents / 100)} / phần`;
+            return sum + Math.max(0, Number(input.value) || 0) * unitCents;
+        }, 0);
+        foodTotal = foodTotalCents / 100;
         form.querySelector('[data-counter-food-total]').textContent = money(foodTotal);
         updateGrandTotal();
     }
-    foodInputs.forEach(input => input.addEventListener('input', updateFood));
+    foodInputs.forEach(input => input.addEventListener('input', () => { updateFood(); syncSaleSubmit(); }));
     updateFood();
 
     const guestRadio = form.querySelector('input[name="customer_type"][value="guest"]');
     const memberRadio = form.querySelector('input[name="customer_type"][value="member"]');
+    const guestOptions = form.querySelector('[data-guest-options]');
+    const registrationToggle = form.querySelector('[data-guest-register-toggle]');
+    const registrationPanel = form.querySelector('[data-guest-registration]');
+    const registrationInputs = [...form.querySelectorAll('[data-register-field]')];
+    const registerCustomerButton = form.querySelector('[data-register-customer]');
+    const registrationStatus = form.querySelector('[data-register-status]');
     const memberPanel = form.querySelector('[data-member-panel]');
     const memberInput = form.querySelector('[data-member-input]');
     const memberId = form.querySelector('[data-member-id]');
@@ -260,6 +457,26 @@ document.addEventListener('DOMContentLoaded', () => {
     let searchController;
     let promotionController;
     let activeIndex = -1;
+    let registrationPending = false;
+    let memberPricingStatus = memberRadio.checked && memberId.value ? 'loading' : 'idle';
+
+    function syncSaleSubmit() {
+        const submit = form.querySelector('[data-counter-submit]');
+        if (!submit) return;
+        if (isFoodOnly()) {
+            submit.disabled = !preferredCinemaId || !paymentMethods.some(input => !input.disabled)
+                || (selectedPaymentMethod() === 'bank_transfer' && transferHasFraction)
+                || registrationPending || (guestRadio.checked && registrationToggle.checked)
+                || (memberRadio.checked && (!memberId.value || memberPricingStatus !== 'ready'));
+            return;
+        }
+        submit.disabled = !preferredCinemaId || !paymentMethods.some(input => !input.disabled)
+            || (selectedPaymentMethod() === 'bank_transfer' && transferHasFraction)
+            || registrationPending || (guestRadio.checked && registrationToggle.checked)
+            || (memberRadio.checked && (!memberId.value || memberPricingStatus !== 'ready'));
+    }
+
+    syncSaleSubmit();
 
     function closeResults() {
         results.hidden = true;
@@ -273,16 +490,100 @@ document.addEventListener('DOMContentLoaded', () => {
         status.classList.toggle('is-error', isError);
     }
 
+    function clearRegistrationErrors() {
+        form.querySelectorAll('[data-register-error]').forEach(error => {
+            error.textContent = '';
+            error.hidden = true;
+        });
+        registrationStatus.textContent = '';
+        registrationStatus.classList.remove('is-error');
+    }
+
+    function setRegistrationOpen(open) {
+        registrationToggle.checked = open;
+        registrationPanel.hidden = !open;
+        registrationInputs.forEach(input => { input.disabled = !open; });
+        clearRegistrationErrors();
+        if (!open) registrationInputs.filter(input => input.type === 'password').forEach(input => { input.value = ''; });
+        syncSaleSubmit();
+    }
+
+    registrationToggle.addEventListener('change', () => {
+        setRegistrationOpen(registrationToggle.checked);
+        if (registrationToggle.checked) registrationInputs[0]?.focus();
+    });
+
+    registerCustomerButton.addEventListener('click', async () => {
+        clearRegistrationErrors();
+        const invalid = registrationInputs.find(input => !input.checkValidity());
+        if (invalid) {
+            invalid.reportValidity();
+            return;
+        }
+        registerCustomerButton.disabled = true;
+        registrationPending = true;
+        guestRadio.disabled = true;
+        memberRadio.disabled = true;
+        registrationToggle.disabled = true;
+        if (transferConfirmed) transferConfirmed.checked = false;
+        syncSaleSubmit();
+        registrationStatus.textContent = 'Đang tạo tài khoản thành viên...';
+        try {
+            const fields = Object.fromEntries(registrationInputs.map(input => [input.dataset.registerField, input.value]));
+            const response = await fetch(form.dataset.registerCustomerUrl, {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                },
+                credentials: 'same-origin',
+                body: JSON.stringify(fields),
+            });
+            const result = await response.json();
+            if (!response.ok) {
+                for (const [field, messages] of Object.entries(result.errors || {})) {
+                    const error = form.querySelector(`[data-register-error="${field}"]`);
+                    if (error) {
+                        error.textContent = messages[0];
+                        error.hidden = false;
+                    }
+                }
+                throw new Error(response.status === 422
+                    ? 'Vui lòng kiểm tra lại thông tin đăng ký.'
+                    : (result.message || 'Không tạo được tài khoản. Vui lòng thử lại.'));
+            }
+            setRegistrationOpen(false);
+            guestOptions.hidden = true;
+            memberRadio.checked = true;
+            memberPanel.hidden = false;
+            selectMember(result.customer, true);
+        } catch (error) {
+            registrationStatus.classList.add('is-error');
+            registrationStatus.textContent = error.message || 'Không tạo được tài khoản. Vui lòng thử lại.';
+        } finally {
+            registrationPending = false;
+            guestRadio.disabled = false;
+            memberRadio.disabled = false;
+            registrationToggle.disabled = false;
+            registerCustomerButton.disabled = false;
+            syncSaleSubmit();
+        }
+    });
+
     function clearPromotions() {
         promotionController?.abort();
+        memberPricingStatus = 'idle';
         promotions = [];
         membershipBenefit = null;
+        setSeatPrices();
         promotionList.replaceChildren();
         promotionPanel.hidden = true;
         promoEmpty.hidden = true;
         promoLoading.hidden = true;
         promoLoadError.hidden = true;
         updateGrandTotal();
+        syncSaleSubmit();
     }
 
     function promotionChoice(code, name, detail, badge = '') {
@@ -311,17 +612,18 @@ document.addEventListener('DOMContentLoaded', () => {
         promotionList.replaceChildren();
         const tierText = membershipBenefit?.discount_percent > 0
             ? `Tự động giảm ${membershipBenefit.discount_percent}% theo hạng ${membershipBenefit.level}.`
-            : 'Thanh toán theo giá vé và combo hiện tại.';
+            : (isFoodOnly() ? 'Thanh toán theo giá bắp nước hiện tại.' : 'Thanh toán theo giá vé và combo hiện tại.');
         promotionList.append(promotionChoice('', 'Không dùng mã khuyến mãi', tierText));
         promotions.forEach(promotion => {
+            if (promotion.cinema_id && String(promotion.cinema_id) !== String(isFoodOnly() ? preferredCinemaId : filters.cinema.value)) return;
             promotionList.append(promotionChoice(promotion.code, promotion.name,
-                `${promotion.code} · Hạn ${promotion.end_date}${promotion.description ? ' · '+promotion.description : ''}`,
+                `${promotion.code} · Hạn ${promotion.end_date}${promotion.stack_with_membership ? ' · Cộng dồn ưu đãi hạng' : ''}${promotion.minimum_order_amount ? ' · Đơn từ '+money(promotion.minimum_order_amount) : ''}${promotion.maximum_discount_amount ? ' · Giảm tối đa '+money(promotion.maximum_discount_amount) : ''}${promotion.budget_limit_amount !== null ? ' · Ngân sách còn '+money(Math.max(0, promotion.budget_limit_amount - promotion.budget_spent_amount)) : ''}${promotion.description ? ' · '+promotion.description : ''}`,
                 `Giảm ${promotion.discount_label}`));
         });
         const preferred = [...promotionList.querySelectorAll('input[name="promo_code"]')]
             .find(input => input.value === preferredCode);
         (preferred || promotionList.querySelector('input[name="promo_code"]')).checked = true;
-        promoEmpty.hidden = promotions.length > 0;
+        promoEmpty.hidden = promotionList.querySelectorAll('input[name="promo_code"]').length > 1;
         updateGrandTotal();
     }
 
@@ -329,6 +631,8 @@ document.addEventListener('DOMContentLoaded', () => {
         promotionController?.abort();
         promotionController = new AbortController();
         const controller = promotionController;
+        memberPricingStatus = 'loading';
+        syncSaleSubmit();
         promotions = [];
         membershipBenefit = null;
         promotionPanel.hidden = false;
@@ -340,6 +644,8 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const url = new URL(form.dataset.memberPromotionsUrl, window.location.href);
             url.searchParams.set('user_id', userId);
+            const showtimeId = form.querySelector('input[name="showtime_id"]')?.value;
+            if (showtimeId && !isFoodOnly()) url.searchParams.set('showtime_id', showtimeId);
             const response = await fetch(url, { signal: controller.signal,
                 headers: { Accept: 'application/json' }, credentials: 'same-origin' });
             if (!response.ok) throw new Error('Unable to load promotions');
@@ -347,23 +653,32 @@ document.addEventListener('DOMContentLoaded', () => {
             if (controller.signal.aborted || memberId.value !== String(userId) || !memberRadio.checked) return;
             promotions = data.promotions || [];
             membershipBenefit = data.membership || null;
+            setSeatPrices(data.seat_prices || {});
             promoLoading.hidden = true;
             renderPromotions(preferredCode);
+            memberPricingStatus = 'ready';
+            syncSaleSubmit();
         } catch (error) {
             if (controller.signal.aborted) return;
             promoLoading.hidden = true;
             promoLoadError.hidden = false;
+            memberPricingStatus = 'error';
             updateGrandTotal();
+            syncSaleSubmit();
         }
     }
     promotionList.addEventListener('change', updateGrandTotal);
+    form.querySelector('[data-promo-retry]')?.addEventListener('click', () => {
+        if (memberRadio.checked && memberId.value) loadPromotions(memberId.value);
+    });
 
-    function selectMember(member) {
+    function selectMember(member, justCreated = false) {
         memberId.value = member.id;
         memberInput.value = member.name;
-        setStatus(`Đã chọn: ${member.name} · ${member.email}`);
+        setStatus(`${justCreated ? 'Đã tạo tài khoản và chọn' : 'Đã chọn'}: ${member.name} · ${member.email}`);
         closeResults();
         loadPromotions(member.id);
+        syncSaleSubmit();
         memberInput.focus();
     }
 
@@ -401,6 +716,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const query = memberInput.value.trim();
         memberId.value = '';
         clearPromotions();
+        syncSaleSubmit();
         if (!memberRadio.checked || query.length < 2) {
             setStatus('Nhập ít nhất 2 ký tự để tìm thành viên.');
             return;
@@ -443,6 +759,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     guestRadio.addEventListener('change', () => {
         if (!guestRadio.checked) return;
+        guestOptions.hidden = false;
         memberPanel.hidden = true;
         memberId.value = '';
         memberInput.value = '';
@@ -451,26 +768,107 @@ document.addEventListener('DOMContentLoaded', () => {
         window.clearTimeout(searchTimer);
         closeResults();
         setStatus('Chọn một khách trong danh sách gợi ý.');
+        syncSaleSubmit();
     });
     memberRadio.addEventListener('change', () => {
         memberPanel.hidden = !memberRadio.checked;
+        guestOptions.hidden = memberRadio.checked;
+        if (memberRadio.checked) setRegistrationOpen(false);
         if (memberRadio.checked) {
             if (memberId.value) loadPromotions(memberId.value);
             memberInput.focus();
         }
+        syncSaleSubmit();
     });
     if (memberRadio.checked && memberId.value) loadPromotions(memberId.value, form.dataset.initialPromoCode);
 
+    const ticketSections = [...form.querySelectorAll('[data-counter-ticket-section]')];
+    const ticketSeatDisabled = new Map(seatInputs.map(input => [input, input.disabled]));
+    const showtimeIdInput = form.querySelector('input[name="showtime_id"]');
+    function applySaleMode() {
+        const foodOnly = isFoodOnly();
+        form.action = foodOnly ? form.dataset.foodOnlyUrl : form.dataset.ticketSaleUrl;
+        ticketSections.forEach(section => { section.hidden = foodOnly; });
+        seatInputs.forEach(input => { input.disabled = foodOnly || ticketSeatDisabled.get(input); });
+        if (showtimeIdInput) showtimeIdInput.disabled = foodOnly;
+        if (transferMethodInput) transferMethodInput.disabled = !transferAvailable;
+        form.querySelector('[data-counter-food-optional]').hidden = foodOnly;
+        form.querySelector('[data-counter-ticket-total-line]').hidden = foodOnly;
+        form.querySelector('[data-counter-payment-description]').textContent = 'Kiểm tra số tiền sau ưu đãi, rồi chọn tiền mặt hoặc chuyển khoản.';
+        form.querySelector('[data-counter-transfer-empty]').textContent = foodOnly
+            ? 'Chọn bắp nước để hiển thị QR với đúng số tiền cần thanh toán.'
+            : 'Chọn ghế để hiển thị QR với đúng số tiền cần thanh toán.';
+        form.querySelector('[data-counter-cart-description]').textContent = foodOnly ? 'Các sản phẩm đã chọn' : 'Vé và bắp nước đã chọn';
+        form.querySelector('[data-counter-guest-description]').textContent = foodOnly
+            ? 'Bán bắp nước không cần tài khoản'
+            : 'Bán vé không cần tài khoản';
+        form.querySelector('[data-counter-due-label]').textContent = foodOnly ? 'Tổng cần thu' : 'Sau khi trừ ưu đãi';
+        const cancel = form.querySelector('[data-counter-cancel]');
+        cancel.href = foodOnly ? cancel.dataset.foodUrl : cancel.dataset.ticketUrl;
+        document.querySelector('[data-counter-heading]').textContent = foodOnly ? 'Bán bắp nước tại quầy' : 'Bán vé tại quầy';
+        document.querySelector('[data-counter-intro]').textContent = foodOnly
+            ? 'Chọn khách hàng, bắp nước và cách thanh toán trong cùng màn hình bán hàng.'
+            : 'Chọn suất chiếu, ghế ngồi, khách hàng và cách thanh toán để hoàn tất giao dịch.';
+        form.querySelector('[data-counter-food-description]').textContent = foodOnly
+            ? `Chọn ít nhất một sản phẩm, tối đa ${form.dataset.maxFoodQuantity} phần mỗi loại.`
+            : `Chọn tối đa ${form.dataset.maxFoodQuantity} phần mỗi loại nếu khách muốn mua cùng vé. Để 0 nếu không mua.`;
+        form.querySelector('[data-counter-footer-note]').textContent = foodOnly
+            ? 'Giá, ưu đãi và tồn kho bắp nước được kiểm tra lại khi xác nhận. Thu ngân cần kiểm tra giao dịch chuyển khoản thực tế.'
+            : 'Giá và ưu đãi được xác minh lại khi xác nhận. Thu ngân cần kiểm tra giao dịch chuyển khoản thực tế trước khi tạo vé.';
+        form.querySelector('#counter-customer-title').closest('section').querySelector('.counter-sale__step').textContent = foodOnly ? '01' : '03';
+        form.querySelector('#counter-food-title').closest('section').querySelector('.counter-sale__step').textContent = foodOnly ? '02' : '04';
+        form.querySelector('#counter-cash-title').closest('section').querySelector('.counter-sale__step').textContent = foodOnly ? '03' : '05';
+        updateFood();
+        updateSeats();
+        updatePayment();
+        syncSaleSubmit();
+    }
+    saleModeInputs.forEach(input => input.addEventListener('change', applySaleMode));
+    if (saleModeInputs.length) applySaleMode();
+
     form.addEventListener('submit', event => {
-        if (!seatInputs.some(input => input.checked && !input.disabled) || filters.showtime.value !== originalShowtimeId) {
+        if (registrationPending) {
             event.preventDefault();
-            window.alert('Vui lòng chọn suất chiếu và ít nhất một ghế.');
+            return;
+        }
+        if (guestRadio.checked && registrationToggle.checked) {
+            event.preventDefault();
+            registrationStatus.classList.add('is-error');
+            registrationStatus.textContent = 'Hãy tạo tài khoản thành viên trước khi xác nhận đơn.';
+            registerCustomerButton.focus();
             return;
         }
         if (memberRadio.checked && !memberId.value) {
             event.preventDefault();
             setStatus('Vui lòng chọn thành viên từ danh sách gợi ý.', true);
             memberInput.focus();
+            return;
+        }
+        if (memberRadio.checked && memberPricingStatus !== 'ready') {
+            event.preventDefault();
+            setStatus('Đang kiểm tra ưu đãi của thành viên. Vui lòng đợi hoàn tất.', true);
+            return;
+        }
+        if (isFoodOnly()) {
+            if (!foodInputs.some(input => Number(input.value) > 0)) {
+                event.preventDefault();
+                window.alert('Vui lòng chọn ít nhất một sản phẩm.');
+                return;
+            }
+        } else if (!seatInputs.some(input => input.checked && !input.disabled) || filters.showtime.value !== originalShowtimeId) {
+            event.preventDefault();
+            window.alert('Vui lòng chọn suất chiếu và ít nhất một ghế.');
+            return;
+        }
+        if (selectedPaymentMethod() === 'cash' && cashInput && Number(cashInput.value) < amountDue) {
+            event.preventDefault();
+            cashInput.focus();
+            return;
+        }
+        if (amountDue > 0 && selectedPaymentMethod() === 'bank_transfer' && (!transferConfirmed?.checked || !transferAmount?.value
+            || !transferQr?.getAttribute('src') || transferQr.hidden || !transferQr.complete || transferQr.naturalWidth === 0)) {
+            event.preventDefault();
+            transferConfirmed?.focus();
             return;
         }
         form.querySelector('[data-counter-submit]').disabled = true;

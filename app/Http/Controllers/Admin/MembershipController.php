@@ -7,6 +7,7 @@ use App\Models\{MembershipLevel, MembershipSetting, MembershipTransaction, Promo
 use App\Services\MembershipService;
 use Illuminate\Http\{Request, RedirectResponse};
 use Illuminate\Validation\{Rule, ValidationException};
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class MembershipController extends Controller
@@ -21,9 +22,12 @@ class MembershipController extends Controller
         $activeLevels = $allLevels->where('is_active',true);
         $tierMembers = $allLevels->mapWithKeys(fn ($level)=>[$level->id=>0])->all();
         $giftCounts = $tierMembers;
-        $pointGroups = User::where('role','customer')->selectRaw('points, COUNT(*) as aggregate')->groupBy('points')->get();
+        $tierExpression = $this->tierExpression();
+        $pointGroups = User::where('role','customer')
+            ->selectRaw("{$tierExpression} as tier_score, COUNT(*) as aggregate")
+            ->groupByRaw($tierExpression)->get();
         foreach ($pointGroups as $row) {
-            $level = $activeLevels->last(fn ($level)=>$level->min_points <= max(0,(int)$row->points));
+            $level = $activeLevels->last(fn ($level)=>$level->min_points <= max(0,(int)$row->tier_score));
             if ($level) $tierMembers[$level->id] += (int)$row->aggregate;
         }
         foreach (Promotion::available()->where('is_member_gift',true)->selectRaw('min_member_points, COUNT(*) as aggregate')->groupBy('min_member_points')->get() as $row) {
@@ -89,11 +93,15 @@ class MembershipController extends Controller
         $q = trim((string) $request->query('q',''));
         if ($q !== '') $query->where(fn ($builder) => $builder->where('name','like','%'.$q.'%')->orWhere('email','like','%'.$q.'%')->orWhere('phone','like','%'.$q.'%'));
         $levels = $this->membership->levels();
+        $tierExpression = $this->tierExpression();
         if ($level = $levels->firstWhere('id', (int) $request->query('level'))) {
-            $query->where('points','>=',$level->min_points);
-            if ($next = $levels->first(fn ($item) => $item->min_points > $level->min_points)) $query->where('points','<',$next->min_points);
+            $query->whereRaw("{$tierExpression} >= ?", [$level->min_points]);
+            if ($next = $levels->first(fn ($item) => $item->min_points > $level->min_points)) {
+                $query->whereRaw("{$tierExpression} < ?", [$next->min_points]);
+            }
         }
-        return view('admin.membership.members', ['members'=>$query->orderByDesc('points')->orderBy('name')->paginate(12)->withQueryString(), 'levels'=>$levels, 'q'=>$q]);
+        return view('admin.membership.members', ['members'=>$query->orderByRaw("{$tierExpression} DESC")
+            ->orderBy('name')->paginate(12)->withQueryString(), 'levels'=>$levels, 'q'=>$q]);
     }
     public function member(User $member): View
     {
@@ -119,5 +127,12 @@ class MembershipController extends Controller
         if (count($benefits) > 12 || collect($benefits)->contains(fn ($line) => mb_strlen($line) > 160)) throw ValidationException::withMessages(['benefits_text'=>'Tối đa 12 quyền lợi, mỗi dòng không quá 160 ký tự.']);
         unset($data['benefits_text']);
         return $data + ['benefits'=>$benefits];
+    }
+
+    private function tierExpression(): string
+    {
+        if (! Schema::hasColumn('users', 'tier_points')) return 'points';
+
+        return 'CASE WHEN COALESCE(tier_points, points) < 0 THEN 0 ELSE COALESCE(tier_points, points) END';
     }
 }

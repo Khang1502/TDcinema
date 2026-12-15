@@ -9,6 +9,8 @@ use App\Models\Showtime;
 use App\Models\Ticket;
 use App\Services\BookingService;
 use App\Services\BookingHoldService;
+use App\Services\InventoryAvailabilityService;
+use App\Services\TicketPricingService;
 use Carbon\Carbon;
 use Illuminate\Contracts\View\View as ViewContract;
 use Illuminate\Http\JsonResponse;
@@ -29,9 +31,10 @@ class BookingController extends Controller
     /**
      * Trang chọn ghế/checkout (placeholder).
      */
-    public function checkout(Showtime $showtime): View
+    public function checkout(Showtime $showtime, TicketPricingService $pricing): View
     {
-        abort_unless($showtime->status === 'active' && $showtime->movie?->status === 'now_showing', 404, 'Suất chiếu chưa mở hoặc đã đóng.');
+        abort_unless($showtime->status === 'active' && $showtime->movie?->status === 'now_showing'
+            && $showtime->start_time > now(), 404, 'Suất chiếu chưa mở hoặc đã đóng.');
         $tz = 'Asia/Ho_Chi_Minh';
         $showtime->load(['movie', 'room.cinema']);
 
@@ -53,8 +56,8 @@ class BookingController extends Controller
         $seatCodes = $seats->map(fn ($seat) => $seat->seat_row . $seat->seat_number);
         $heldSeatCodes = $this->bookingHoldService->heldByOther($showtime->id, $seatCodes)->all();
 
-        $seatRows = $seats->groupBy('seat_row')->map(function ($row) use ($soldSeatIds, $heldSeatCodes, $showtime) {
-            return $row->map(function ($seat) use ($soldSeatIds, $heldSeatCodes, $showtime) {
+        $seatRows = $seats->groupBy('seat_row')->map(function ($row) use ($soldSeatIds, $heldSeatCodes, $showtime, $pricing) {
+            return $row->map(function ($seat) use ($soldSeatIds, $heldSeatCodes, $showtime, $pricing) {
                 $status = $seat->status ? 'available' : 'inactive';
                 if (in_array($seat->id, $soldSeatIds, true)) {
                     $status = 'sold';
@@ -68,7 +71,7 @@ class BookingController extends Controller
                     'number' => $seat->seat_number,
                     'type'   => $seat->seat_type,
                     'status' => $status,
-                    'price'  => (float) ($showtime->base_price ?? 0) + (float) ($seat->extra_price ?? 0),
+                    'price'  => (float) round($pricing->quote($showtime, $seat, auth()->user())['final_price'] / 100),
                 ];
             })->values();
         })->sortKeys();
@@ -113,7 +116,8 @@ class BookingController extends Controller
 
     public function hold(Request $request, Showtime $showtime): JsonResponse
     {
-        abort_unless($showtime->status === 'active' && $showtime->movie?->status === 'now_showing', 404, 'Suất chiếu chưa mở hoặc đã đóng.');
+        abort_unless($showtime->status === 'active' && $showtime->movie?->status === 'now_showing'
+            && $showtime->start_time > now(), 404, 'Suất chiếu chưa mở hoặc đã đóng.');
         $maxSeats = (int) config('booking_limits.seats_per_order');
         $data = $request->validate([
             'seats' => ['required', 'array', 'min:1', 'max:'.$maxSeats],
@@ -154,10 +158,13 @@ class BookingController extends Controller
         $tz = 'Asia/Ho_Chi_Minh';
         $showtime->load(['movie', 'room.cinema']);
 
-        // Combos/đồ ăn đang hoạt động
-        $combos = FoodItem::where('status', 'available')
+        // Keep unavailable products visible so customers can see why they cannot order.
+        $combos = FoodItem::query()
+            ->where('is_hidden', false)
             ->orderBy('created_at', 'desc')
             ->get();
+        $foodStockLimits = app(InventoryAvailabilityService::class)
+            ->limitsForCinema((int) $showtime->room->cinema_id, $combos->pluck('id'));
 
         $hold = $this->bookingHoldService->active($showtime->id);
         $selectedSeats = collect($hold['seats'] ?? []);
@@ -171,8 +178,10 @@ class BookingController extends Controller
         return view('frontend.booking.combo', [
             'showtime'      => $showtime,
             'combos'        => $combos,
+            'foodStockLimits' => $foodStockLimits,
             'holdExpiresAt' => $hold['expires_at'] ?? null,
             'selectedSeats' => $selectedSeats,
+            'ticketTotal' => $this->bookingService->calculateTicketTotal($showtime, $selectedSeats, auth()->user()),
             'startTime'     => Carbon::parse($showtime->start_time)->setTimezone($tz)->format('H:i'),
             'startDate'     => Carbon::parse($showtime->start_time)->setTimezone($tz)->translatedFormat('l, d/m/Y'),
         ]);

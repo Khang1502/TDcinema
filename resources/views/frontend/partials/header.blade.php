@@ -16,19 +16,21 @@
             ]) @endif
 
             @auth
-                <div class="user-info" id="userMenuToggle" role="button" tabindex="0" aria-label="Mở menu tài khoản" aria-controls="userMenu" aria-expanded="false">
-                    <div class="user-avatar">
+                <div class="user-info">
+                    <button type="button" class="user-menu-toggle" id="userMenuToggle" aria-label="Mở menu tài khoản" aria-controls="userMenu" aria-expanded="false">
+                    <span class="user-avatar">
                         @if(auth()->user()->avatar ?? false)
                             <img src="{{ asset('storage/' . ltrim(auth()->user()->avatar, '/')) }}" alt="Ảnh đại diện">
                         @else
                             {{ mb_strtoupper(mb_substr(auth()->user()->name ?? 'U', 0, 1)) }}
                         @endif
-                    </div>
-                    <div class="user-meta">
+                    </span>
+                    <span class="user-meta">
                         <span class="user-name">{{ auth()->user()->name ?? 'User' }}</span>
                         <span class="user-tier">{{ auth()->user()->role === 'customer' ? (auth()->user()->member_tier?->name ?? 'Thành viên TD') : auth()->user()->adminRoleLabel() }} · {{ number_format(auth()->user()->points ?? 0,0,',','.') }} Stars</span>
-                    </div>
+                    </span>
                     <span class="user-chevron" aria-hidden="true">▾</span>
+                    </button>
                     <div class="user-menu" id="userMenu">
                         @if(in_array(auth()->user()->role ?? null, ['admin', 'manager', 'staff'], true))
                             <a href="{{ route('admin.dashboard') }}">Về trang admin</a>

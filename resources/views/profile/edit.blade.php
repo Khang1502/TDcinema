@@ -1,4 +1,4 @@
-<x-app-layout>
+<x-app-layout page-title="Hồ sơ cá nhân">
     @push('styles')
         <link rel="stylesheet" href="{{ asset('assets/css/frontend/profile.css') }}?v={{ filemtime(public_path('assets/css/frontend/profile.css')) }}">
         <link rel="stylesheet" href="{{ asset('assets/css/frontend/membership.css') }}?v={{ filemtime(public_path('assets/css/frontend/membership.css')) }}">

@@ -4,11 +4,14 @@
 @push('styles')
     <link rel="stylesheet" href="{{ asset('assets/css/admin/ticket-list.css') }}?v={{ filemtime(public_path('assets/css/admin/ticket-list.css')) }}">
 @endpush
+@push('scripts')
+    @vite('resources/js/admin/ticket-scanner.js')
+@endpush
 @section('content')
 @php
-    $ticketLabels=['pending'=>'Chờ xác nhận','confirmed'=>'Đã xác nhận','used'=>'Đã check-in','cancelled'=>'Đã hủy'];
+    $ticketLabels=['pending'=>'Chờ xác nhận','confirmed'=>'Đã xác nhận','used'=>'Đã check-in','no_show'=>'Không đến','cancelled'=>'Đã hủy'];
     $paymentLabels=['unpaid'=>'Chưa thanh toán','pending'=>'Chờ thanh toán','paid'=>'Đã thanh toán','refunded'=>'Đã hoàn tiền','failed'=>'Thanh toán thất bại'];
-    $ticketTones=['pending'=>'warning','confirmed'=>'','used'=>'success','cancelled'=>'danger'];
+    $ticketTones=['pending'=>'warning','confirmed'=>'','used'=>'success','no_show'=>'warning','cancelled'=>'danger'];
     $paymentTones=['unpaid'=>'warning','pending'=>'warning','paid'=>'success','refunded'=>'purple','failed'=>'danger'];
     $ticketParams=array_filter($filters,fn ($value)=>$value !== '' && $value !== null);
     $ticketsUrl=fn ($changes=[])=>route('admin.tickets.index',array_filter(array_replace($ticketParams,$changes),fn ($value)=>$value !== '' && $value !== null));
@@ -16,7 +19,28 @@
 <div class="ad-page">
 <header class="ad-heading"><div><span class="ad-kicker">TD CINEMA · VÉ & CHECK-IN</span><h1>Quản lý vé</h1><p>Tra cứu vé, kiểm tra thanh toán và check-in cho khách.</p></div><a class="ad-button primary" href="{{ route('admin.tickets.create') }}">@include('admin.partials.icon',['name'=>'plus','size'=>18]) Bán vé tại quầy</a></header>
 @if($errors->any())<div class="ad-panel" data-inline-notification role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
-<nav class="ad-stats" aria-label="Lọc nhanh trạng thái vé">@foreach([['total','ticket-check','Tất cả vé','','',''],['ready','square-check','Sẵn sàng check-in','confirmed','paid','success'],['used','circle-check','Đã check-in','used','','success'],['cancelled','circle-x','Đã hủy / quá hạn','cancelled','','danger']] as [$key,$icon,$label,$status,$payStatus,$tone])<a class="ad-stat {{ $tone }} {{ $filters['status'] === $status && $filters['payment_status'] === $payStatus ? 'is-selected' : '' }}" href="{{ $ticketsUrl(['status'=>$status,'payment_status'=>$payStatus]) }}"><span>@include('admin.partials.icon',['name'=>$icon,'size'=>20]) {{ $label }}</span><strong>{{ number_format($counts[$key]) }}</strong><small>Theo phim, rạp, khách và ngày đang lọc</small></a>@endforeach</nav>
+<section class="ad-panel ticket-lookup" data-ticket-scanner aria-labelledby="ticket-lookup-title">
+    <div class="ticket-lookup__heading">
+        <div><span class="ad-kicker">SOÁT VÉ NHANH</span><h2 id="ticket-lookup-title">Tìm lượt đặt bằng mã QR</h2><p>Quét mã của khách để mở chi tiết lượt đặt, sau đó kiểm tra ghế trước khi check-in.</p></div>
+    </div>
+    <form method="POST" action="{{ route('admin.tickets.lookup') }}" class="ticket-lookup__form" data-ticket-lookup-form>
+        @csrf
+        <label for="ticket-lookup-code">Nhập mã hoặc dùng máy quét</label>
+        <div class="ticket-lookup__field">
+            <input id="ticket-lookup-code" name="code" type="text" maxlength="128" value="{{ old('code') }}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ví dụ: TD-ABCD-EFGH-JKLM" aria-describedby="ticket-lookup-help @error('code') ticket-lookup-error @enderror" required data-ticket-lookup-code>
+            <button class="ad-button primary" type="submit">Tra mã</button>
+        </div>
+        <p id="ticket-lookup-help">Máy quét cầm tay có thể nhập mã vào ô này rồi nhấn Enter.</p>
+        @error('code')<p class="ticket-lookup__error" id="ticket-lookup-error" role="alert">{{ $message }}</p>@enderror
+    </form>
+    <div class="ticket-lookup__camera">
+        <button class="ad-button" type="button" data-ticket-camera-start hidden>Quét QR bằng camera</button>
+        <button class="ad-button" type="button" data-ticket-camera-stop hidden>Dừng camera</button>
+        <div class="ticket-lookup__viewfinder" data-ticket-camera-viewfinder hidden><div id="ticket-scanner-camera" data-ticket-camera-frame></div></div>
+        <p data-ticket-camera-status role="status" aria-live="polite">Bạn cũng có thể nhập mã thủ công.</p>
+    </div>
+</section>
+<nav class="ad-stats ad-ticket-stats" aria-label="Lọc nhanh trạng thái vé">@foreach([['total','ticket-check','Tất cả vé','','',''],['ready','square-check','Sẵn sàng check-in','confirmed','paid','success'],['used','circle-check','Đã check-in','used','','success'],['no_show','circle-x','Không đến','no_show','','warning'],['cancelled','circle-x','Đã hủy / quá hạn','cancelled','','danger']] as [$key,$icon,$label,$status,$payStatus,$tone])<a class="ad-stat {{ $tone }} {{ $filters['status'] === $status && $filters['payment_status'] === $payStatus ? 'is-selected' : '' }}" href="{{ $ticketsUrl(['status'=>$status,'payment_status'=>$payStatus]) }}"><span>@include('admin.partials.icon',['name'=>$icon,'size'=>20]) {{ $label }}</span><strong>{{ number_format($counts[$key]) }}</strong><small>Theo phim, rạp, khách và ngày đang lọc</small></a>@endforeach</nav>
 <section class="ad-panel">
 <form class="ad-filter" method="GET" action="{{ route('admin.tickets.index') }}" data-ticket-filter>
     <label class="ad-search"><span>Tìm vé, lượt đặt hoặc khách hàng</span><div>@include('admin.partials.icon',['name'=>'search','size'=>18])<input type="search" name="q" maxlength="150" value="{{ $filters['q'] }}" placeholder="Mã lượt đặt, mã vé #97, tên hoặc SĐT..."></div></label><label><span>Phim</span><select name="movie_id"><option value="">Tất cả phim</option>@foreach($movies as $movie)<option value="{{ $movie->id }}" @selected((string)$filters['movie_id'] === (string)$movie->id)>{{ $movie->title }}</option>@endforeach</select></label><label><span>Rạp chiếu</span><select name="cinema_id"><option value="">Tất cả rạp</option>@foreach($cinemas as $cinema)<option value="{{ $cinema->id }}" @selected((string)$filters['cinema_id'] === (string)$cinema->id)>{{ $cinema->name }}</option>@endforeach</select></label><button class="ad-button primary" type="submit">@include('admin.partials.icon',['name'=>'list-filter','size'=>16]) Lọc vé</button>
@@ -31,16 +55,19 @@
 <div class="ad-list">@forelse($tickets as $ticket)
 @php
     $show = $ticket->showtime;
-    $paymentStatus = $ticket->payment?->status ?? 'unpaid';
+    $payment = $ticket->paidCapture() ?? $ticket->payment;
+    $paymentStatus = $payment?->status ?? 'unpaid';
     $comboTotal = $ticket->foodOrders->sum('total_price');
-    $amount = $ticket->payment?->amount ?? ($ticket->price + $comboTotal);
+    $amount = $ticket->paidAmount() ?? ($payment?->amount ?? ($ticket->price + $comboTotal));
     $isExpired = $ticket->cancellation_reason === \App\Models\Ticket::EXPIRED_REASON;
     $group = $ticket->qr_code
-        ? ($bookingTickets->get($ticket->showtime_id.'|'.$ticket->qr_code) ?? collect([$ticket]))
+        ? ($bookingTickets->get($ticket->showtime_id.'|'
+            .($ticket->order_id ? 'order:'.$ticket->order_id : 'legacy:'.$ticket->qr_code).'|'
+            .($ticket->user_id ? 'member:'.$ticket->user_id : ($ticket->order_id ? 'guest' : 'guest:'.$ticket->id))) ?? collect([$ticket]))
         : collect([$ticket]);
     $bookingComboTotal = (float) $group->flatMap(fn ($item) => $item->foodOrders)->unique('id')->sum('total_price');
     $bookingTotal = $group->count();
-    $bookingWaiting = $group->filter(fn ($item) => $item->status === 'confirmed' && $item->payment?->status === 'paid');
+    $bookingWaiting = $show?->status === 'active' ? $group->filter(fn ($item) => $item->status === 'confirmed' && $item->paidCapture() !== null) : collect();
 @endphp
 <article class="ad-record ad-ticket-record" data-ticket-id="{{ $ticket->id }}">
     <div class="ad-identity">
@@ -51,7 +78,8 @@
             <p>{{ $show?->start_time?->format('H:i · d/m/Y') ?? 'Chưa có lịch' }} · {{ $show?->room?->name }}</p>
             <p>{{ $show?->room?->cinema?->name }}</p>
             <span class="ad-ticket-seat">Ghế {{ $ticket->seat?->seat_row }}{{ $ticket->seat?->seat_number }}</span>
-            <small class="ad-booking-ref">Lượt đặt {{ $ticket->qr_code ?? ('TICKET-'.$ticket->id) }} · {{ $bookingTotal }} vé</small>
+            <small class="ad-booking-ref">Lượt đặt {{ $ticket->receiptCode() }} · {{ $bookingTotal }} vé</small>
+            @if($show?->status === 'cancelled')<small class="ad-ticket-expiry">Suất chiếu đã hủy · cần xử lý hoàn tiền</small>@endif
             @if($bookingComboTotal > 0)<small class="ad-booking-combo">Có combo đi kèm · {{ number_format($bookingComboTotal, 0, ',', '.') }} đ</small>@endif
             @if($isExpired)<small class="ad-ticket-expiry">Ghi chú hủy vé: Vé quá hạn</small>@endif
         </div>
@@ -71,12 +99,9 @@
         <a class="ad-button" href="{{ route('admin.tickets.show', $ticket) }}">@include('admin.partials.icon',['name'=>'eye','size'=>15]) Chi tiết</a>
         <span class="ad-badge {{ $ticketTones[$ticket->status] ?? '' }} ad-ticket-action-status">{{ $isExpired ? 'Quá hạn' : ($ticketLabels[$ticket->status] ?? $ticket->status) }}</span>
         @if($bookingWaiting->isNotEmpty())
-            <form method="POST" action="{{ route('admin.tickets.booking-checkin', $ticket) }}" data-confirm="Check-in cả lượt đặt, gồm {{ $bookingWaiting->count() }} ghế còn lại đã thanh toán?">
-                @csrf
-                <button class="ad-button success" type="submit">@include('admin.partials.icon',['name'=>'ticket-check','size'=>15]) Check-in cả lượt ({{ $bookingWaiting->count() }} ghế)</button>
-            </form>
+            <a class="ad-button success" href="{{ route('admin.tickets.show', $ticket) }}#ticket-checkin-title">@include('admin.partials.icon',['name'=>'ticket-check','size'=>15]) Chọn ghế check-in ({{ $bookingWaiting->count() }} còn lại)</a>
         @endif
-        @if(!in_array($ticket->status, ['cancelled', 'used'], true))
+        @if(!in_array($ticket->status, ['cancelled', 'used', 'no_show'], true))
             <details class="ad-menu">
                 <summary>Thao tác @include('admin.partials.icon',['name'=>'chevron-down','size'=>13])</summary>
                 <div><form method="POST" action="{{ route('admin.tickets.status', $ticket) }}" data-confirm="Hủy vé #{{ $ticket->id }}?">

@@ -119,6 +119,28 @@ class BookingHoldService
         })->values();
     }
 
+    /** Check a persisted hold without relying on the callback request's session. */
+    public function matchesToken(int $userId, int $showtimeId, array $seatCodes, string $token, int $expiresAt): bool
+    {
+        if ($userId < 1 || $showtimeId < 1 || $token === '' || $expiresAt <= now()->timestamp
+            || $seatCodes === [] || count($seatCodes) > (int) config('booking_limits.seats_per_order')) {
+            return false;
+        }
+
+        foreach ($this->normalize(collect($seatCodes)) as $code) {
+            $cached = Cache::get($this->seatKey($showtimeId, $code));
+            if (! is_array($cached)
+                || (int) ($cached['user_id'] ?? 0) !== $userId
+                || (int) ($cached['showtime_id'] ?? 0) !== $showtimeId
+                || (int) ($cached['expires_at'] ?? 0) !== $expiresAt
+                || ($cached['token'] ?? null) !== $token) {
+                return false;
+            }
+        }
+
+        return count($this->normalize(collect($seatCodes))) === count($seatCodes);
+    }
+
     public function remainingSeconds(?array $hold): int
     {
         return max(0, (int) ($hold['expires_at'] ?? 0) - now()->timestamp);

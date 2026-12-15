@@ -6,9 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Models\Showtime;
 use App\Models\Movie;
 use App\Models\Room;
+use App\Models\RefundRequest;
+use App\Models\ShowtimeCancellationIssue;
+use App\Support\AssignedCinema;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class ShowtimeController extends Controller
 {
@@ -17,15 +23,17 @@ class ShowtimeController extends Controller
      */
     public function index(Request $request)
     {
+        $assignedCinemaId = AssignedCinema::id($request->user());
         $data = $request->validate(['q'=>['nullable','string','max:150'], 'date'=>['nullable','date_format:Y-m-d'],
             'movie_id'=>['nullable','integer','exists:movies,id'], 'cinema_id'=>['nullable','integer','exists:cinemas,id']]);
         $date = $request->has('date') ? ($data['date'] ?? null) : Carbon::today()->toDateString();
         $movieId = $data['movie_id'] ?? null;
-        $cinemaId = $data['cinema_id'] ?? null;
+        $cinemaId = $assignedCinemaId ?? ($data['cinema_id'] ?? null);
         $keyword = trim(preg_replace('/\s+/u',' ',$data['q'] ?? ''));
         $movies = Movie::orderBy('title')->get(['id','title','status']);
-        $cinemas = \App\Models\Cinema::orderBy('name')->get(['id','name']);
-        $query = Showtime::with(['room.cinema','movie'])->withCount(['tickets as confirmed_tickets_count'=>fn ($q)=>$q->whereIn('status',['confirmed','used'])]);
+        $cinemas = \App\Models\Cinema::when($assignedCinemaId, fn ($q) => $q->whereKey($assignedCinemaId))
+            ->orderBy('name')->get(['id','name']);
+        $query = Showtime::with(['room.cinema','movie'])->withCount(['tickets as confirmed_tickets_count'=>fn ($q)=>$q->whereIn('status',['confirmed','used','no_show'])]);
         if ($date) {
             $day = Carbon::createFromFormat('Y-m-d',$date)->startOfDay();
             $query->where('start_time','>=',$day)->where('start_time','<',$day->copy()->addDay());
@@ -34,7 +42,37 @@ class ShowtimeController extends Controller
         if ($cinemaId) $query->whereHas('room',fn ($q)=>$q->where('cinema_id',$cinemaId));
         if ($keyword !== '') $query->whereIn('movie_id',\App\Support\KeywordSearch::matchingIds($movies,$keyword));
         $showtimes = $query->orderBy('start_time')->orderBy('id')->paginate(20)->withQueryString();
-        return view('admin.showtimes.index',compact('showtimes','movies','cinemas','date','movieId','cinemaId','keyword'));
+        $cancellationIssues = collect();
+        $resolvedIssues = collect();
+        $openIssueCount = 0;
+        $cancellationRefunds = collect();
+        $openRefundCount = 0;
+        if (in_array($request->user()->role, ['admin', 'manager'], true)
+            && Schema::hasTable('showtime_cancellation_issues')) {
+            $issueQuery = ShowtimeCancellationIssue::with(['ticket.seat', 'showtime.movie', 'showtime.room.cinema'])
+                ->where('status', 'open')
+                ->when($assignedCinemaId, fn ($issues) => $issues->whereHas('showtime.room',
+                    fn ($rooms) => $rooms->where('cinema_id', $assignedCinemaId)));
+            $cancellationIssues = $issueQuery->orderBy('id')
+                ->paginate(20, ['*'], 'issues_page')->withQueryString();
+            $openIssueCount = $cancellationIssues->total();
+            if (Schema::hasColumn('showtime_cancellation_issues', 'resolved_at')) {
+                $resolvedIssues = ShowtimeCancellationIssue::with(['showtime.movie', 'resolver'])
+                    ->where('status', 'resolved')
+                    ->when($assignedCinemaId, fn ($issues) => $issues->whereHas('showtime.room',
+                        fn ($rooms) => $rooms->where('cinema_id', $assignedCinemaId)))
+                    ->orderByDesc('resolved_at')->orderByDesc('id')
+                    ->paginate(10, ['*'], 'resolved_page')->withQueryString();
+            }
+            $cancellationRefunds = RefundRequest::with(['ticket.seat', 'ticket.showtime.movie'])
+                ->where('cause', 'showtime_cancelled')
+                ->whereIn('status', ['pending', 'approved'])
+                ->when($assignedCinemaId, fn ($refunds) => $refunds->where('cinema_id', $assignedCinemaId))
+                ->orderBy('id')->paginate(20, ['*'], 'refunds_page')->withQueryString();
+            $openRefundCount = $cancellationRefunds->total();
+        }
+        return view('admin.showtimes.index',compact('showtimes','movies','cinemas','date','movieId','cinemaId','keyword',
+            'cancellationIssues','resolvedIssues','openIssueCount','cancellationRefunds','openRefundCount'));
     }
 
     /**
@@ -42,6 +80,7 @@ class ShowtimeController extends Controller
      */
     public function schedule(Request $request)
     {
+        $assignedCinemaId = AssignedCinema::id($request->user());
         $date = $request->input('date', Carbon::today()->format('Y-m-d'));
         $movies = Movie::orderBy('title')->get();
 
@@ -55,6 +94,7 @@ class ShowtimeController extends Controller
         if ($movieId) {
             $selectedDay = Carbon::parse($date);
             $showtimes = Showtime::with(['room.cinema', 'movie'])
+                ->when($assignedCinemaId, fn ($q) => $q->whereHas('room', fn ($rooms) => $rooms->where('cinema_id', $assignedCinemaId)))
                 ->whereBetween('start_time', [$selectedDay->copy()->startOfDay(), $selectedDay->copy()->endOfDay()])
                 ->where('movie_id', $movieId)
                 ->orderBy('start_time')
@@ -66,8 +106,10 @@ class ShowtimeController extends Controller
 
     public function create(Request $request)
     {
+        $assignedCinemaId = AssignedCinema::id($request->user());
         $movies = Movie::where('status','now_showing')->orderBy('title')->get();
         $rooms = Room::with('cinema')
+            ->when($assignedCinemaId, fn ($q) => $q->where('cinema_id', $assignedCinemaId))
             ->orderBy('cinema_id')
             ->orderBy('id')
             ->get();
@@ -100,57 +142,93 @@ class ShowtimeController extends Controller
     public function store(Request $request)
     {
         $data = $this->validatedData($request);
-        $conflicts = $this->findConflicts($data);
-        if ($conflicts->isNotEmpty()) {
-            return back()
-                ->withInput()
-                ->withErrors([
-                    'start_time' => 'Phòng đã có suất trùng: ' . $this->formatConflicts($conflicts),
+        return DB::transaction(function () use ($data) {
+            $room = Room::with('cinema')->whereKey($data['room_id'])->lockForUpdate()->firstOrFail();
+            $this->assertActiveSchedule($data, $room);
+            $conflicts = $this->findConflicts($data);
+            if ($conflicts->isNotEmpty()) {
+                return back()->withInput()->withErrors([
+                    'start_time' => 'Phòng đã có suất trùng: '.$this->formatConflicts($conflicts),
                 ]);
-        }
-        Showtime::create($data);
-        return redirect()->route('admin.showtimes.index')->with('success', 'Đã thêm suất chiếu.');
+            }
+            Showtime::create($data);
+
+            return redirect()->route('admin.showtimes.index')->with('success', 'Đã thêm suất chiếu.');
+        }, 3);
     }
 
     public function edit(Showtime $showtime)
     {
+        $assignedCinemaId = AssignedCinema::id(auth()->user());
+        abort_if($assignedCinemaId && (int) $showtime->room?->cinema_id !== $assignedCinemaId, 403);
         $movies = Movie::orderBy('title')->get();
         $rooms = Room::with('cinema')
+            ->when($assignedCinemaId, fn ($q) => $q->where('cinema_id', $assignedCinemaId))
             ->orderBy('cinema_id')
             ->orderBy('id')
             ->get();
         return view('admin.showtimes.edit', compact('showtime', 'movies', 'rooms'));
     }
 
-    public function update(Request $request, Showtime $showtime)
+    public function update(Request $request, Showtime $showtime, \App\Services\ShowtimeCancellationService $cancellations)
     {
+        $assignedCinemaId = AssignedCinema::id($request->user());
+        abort_if($assignedCinemaId && (int) $showtime->room?->cinema_id !== $assignedCinemaId, 403);
         $data = $this->validatedData($request);
-        if ($showtime->tickets()->exists() && (
-            (int) $showtime->movie_id !== (int) $data['movie_id']
-            || (int) $showtime->room_id !== (int) $data['room_id']
-            || $showtime->start_time->format('Y-m-d\TH:i') !== $data['start_time']
-            || $showtime->end_time->format('Y-m-d\TH:i') !== $data['end_time']
-            || (float) $showtime->base_price !== (float) $data['base_price']
-        )) {
-            return back()->withInput()->withErrors(['showtime' => 'Suất chiếu đã có vé; không thể đổi phim, phòng, thời gian hoặc giá. Có thể chuyển trạng thái sang hủy.']);
-        }
-        $conflicts = $this->findConflicts($data, $showtime->id);
-        if ($conflicts->isNotEmpty()) {
-            return back()
-                ->withInput()
-                ->withErrors([
-                    'start_time' => 'Phòng đã có suất trùng: ' . $this->formatConflicts($conflicts),
+        return DB::transaction(function () use ($data, $showtime, $request, $cancellations) {
+            $roomIds = collect([$showtime->room_id, $data['room_id']])->unique()->sort()->values()->all();
+            $rooms = Room::with('cinema')->whereIn('id', $roomIds)
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $current = Showtime::whereKey($showtime->id)->lockForUpdate()->firstOrFail();
+            if ((int) $current->room_id !== (int) $showtime->room_id) {
+                return back()->withInput()->withErrors(['room_id' => 'Suất chiếu đã được chuyển phòng. Vui lòng tải lại trang.']);
+            }
+            if ($current->status === 'cancelled' && $data['status'] === 'active'
+                && $current->tickets()->exists()) {
+                return back()->withInput()->withErrors([
+                    'showtime' => 'Suất đã hủy có vé và nghĩa vụ hoàn tiền; tạo suất mới thay vì mở bán lại suất này.',
                 ]);
-        }
-        $showtime->update($data);
-        return redirect()->route('admin.showtimes.index')->with('success', 'Đã cập nhật suất chiếu.');
+            }
+            $this->assertActiveSchedule($data, $rooms[$data['room_id']] ?? null);
+            if ($current->tickets()->exists() && (
+                (int) $current->movie_id !== (int) $data['movie_id']
+                || (int) $current->room_id !== (int) $data['room_id']
+                || $current->start_time->format('Y-m-d\TH:i') !== $data['start_time']
+                || $current->end_time->format('Y-m-d\TH:i') !== $data['end_time']
+                || (float) $current->base_price !== (float) $data['base_price']
+            )) {
+                return back()->withInput()->withErrors(['showtime' => 'Suất chiếu đã có vé; không thể đổi phim, phòng, thời gian hoặc giá. Có thể chuyển trạng thái sang hủy.']);
+            }
+            $conflicts = $this->findConflicts($data, $current->id);
+            if ($conflicts->isNotEmpty()) {
+                return back()->withInput()->withErrors([
+                    'start_time' => 'Phòng đã có suất trùng: '.$this->formatConflicts($conflicts),
+                ]);
+            }
+            $current->update($data);
+            if ($data['status'] === 'cancelled' && $current->tickets()->exists()) {
+                $result = $cancellations->cancel($current->id, $request->user()->id,
+                    'Quản trị viên hủy suất chiếu');
+                return redirect()->route('admin.showtimes.index')->with(
+                    $result['issues'] ? 'warning' : 'success',
+                    "Đã hủy suất chiếu; tạo {$result['pending_refunds']} yêu cầu hoàn tiền, {$result['issues']} ngoại lệ cần đối soát."
+                );
+            }
+
+            return redirect()->route('admin.showtimes.index')->with('success', 'Đã cập nhật suất chiếu.');
+        }, 3);
     }
 
-    public function destroy(Showtime $showtime)
+    public function destroy(Showtime $showtime, \App\Services\ShowtimeCancellationService $cancellations)
     {
+        $assignedCinemaId = AssignedCinema::id(auth()->user());
+        abort_if($assignedCinemaId && (int) $showtime->room?->cinema_id !== $assignedCinemaId, 403);
         if ($showtime->tickets()->exists()) {
-            $showtime->update(['status' => 'cancelled']);
-            return redirect()->route('admin.showtimes.index')->with('warning', 'Suất chiếu đã có vé, hệ thống chỉ đóng suất chiếu.');
+            $result = $cancellations->cancel($showtime->id, auth()->id(), 'Quản trị viên hủy suất chiếu');
+            return redirect()->route('admin.showtimes.index')->with(
+                $result['issues'] ? 'warning' : 'success',
+                "Đã hủy suất chiếu; tạo {$result['pending_refunds']} yêu cầu hoàn tiền, {$result['issues']} ngoại lệ cần đối soát."
+            );
         }
         $showtime->delete();
         return redirect()->route('admin.showtimes.index')->with('success', 'Đã xóa suất chiếu.');
@@ -158,6 +236,7 @@ class ShowtimeController extends Controller
 
     public function refreshSchedule(Request $request, \App\Services\MovieScheduleService $schedules)
     {
+        abort_if(AssignedCinema::id($request->user()) !== null, 403, 'Chỉ super admin được lập lịch toàn hệ thống.');
         $data = $request->validate(['days'=>['required','integer','between:1,30']]);
         $result = $schedules->fill((int) $data['days']);
         $message = "Đã thêm {$result['created']} suất, cân đối {$result['reassigned']} suất cho phim đang chiếu, gỡ {$result['deleted']} suất sắp chiếu và đóng {$result['closed']} suất có vé.";
@@ -167,14 +246,35 @@ class ShowtimeController extends Controller
 
     private function validatedData(Request $request): array
     {
-        return $request->validate([
+        $assignedCinemaId = AssignedCinema::id($request->user());
+        $data = $request->validate([
             'movie_id'    => ['required', \Illuminate\Validation\Rule::exists('movies', 'id')->where('status', 'now_showing')],
-            'room_id'     => ['required', 'exists:rooms,id'],
+            'room_id'     => ['required', \Illuminate\Validation\Rule::exists('rooms', 'id')
+                ->when($assignedCinemaId, fn ($rule) => $rule->where('cinema_id', $assignedCinemaId))],
             'start_time'  => ['required', 'date_format:Y-m-d\\TH:i'],
             'end_time'    => ['required', 'date_format:Y-m-d\\TH:i', 'after:start_time'],
             'base_price'  => ['required', 'numeric', 'min:0'],
             'status'      => ['required', 'in:active,cancelled'],
         ]);
+        $this->assertActiveSchedule($data);
+
+        return $data;
+    }
+
+    private function assertActiveSchedule(array $data, ?Room $room = null): void
+    {
+        if ($data['status'] !== 'active') {
+            return;
+        }
+        $room ??= Room::with('cinema')->findOrFail($data['room_id']);
+        if ($room->status !== 'active' || $room->cinema?->status !== 'active') {
+            throw ValidationException::withMessages(['room_id' => 'Phòng hoặc rạp đang ngừng hoạt động.']);
+        }
+        $movie = Movie::findOrFail($data['movie_id']);
+        $minutes = Carbon::parse($data['start_time'])->diffInMinutes(Carbon::parse($data['end_time']));
+        if ($minutes < (int) $movie->duration) {
+            throw ValidationException::withMessages(['end_time' => 'Suất chiếu phải đủ thời lượng phim.']);
+        }
     }
 
     /**
@@ -182,11 +282,13 @@ class ShowtimeController extends Controller
      */
     public function cloneDay(Request $request)
     {
+        $assignedCinemaId = AssignedCinema::id($request->user());
         $data = $request->validate([
             'movie_id'    => ['required', \Illuminate\Validation\Rule::exists('movies', 'id')->where('status', 'now_showing')],
             'source_date' => ['required', 'date'],
             'target_date' => ['required', 'date'],
-            'room_id'     => ['nullable', 'exists:rooms,id'],
+            'room_id'     => ['nullable', \Illuminate\Validation\Rule::exists('rooms', 'id')
+                ->when($assignedCinemaId, fn ($rule) => $rule->where('cinema_id', $assignedCinemaId))],
         ]);
 
         $sourceDate = Carbon::parse($data['source_date'])->toDateString();
@@ -197,6 +299,7 @@ class ShowtimeController extends Controller
         }
 
         $query = Showtime::with(['room.cinema', 'movie'])
+            ->when($assignedCinemaId, fn ($q) => $q->whereHas('room', fn ($rooms) => $rooms->where('cinema_id', $assignedCinemaId)))
             ->where('movie_id', $data['movie_id'])
             ->whereBetween('start_time', [
                 Carbon::parse($sourceDate)->startOfDay(),
@@ -234,13 +337,28 @@ class ShowtimeController extends Controller
                 'status'     => $source->status,
             ];
 
-            $conflict = $this->findConflicts($payload);
-            if ($conflict->isNotEmpty()) {
-                $skipped[] = $this->formatConflicts($conflict);
+            $skipReason = DB::transaction(function () use ($payload) {
+                $room = Room::with('cinema')->whereKey($payload['room_id'])->lockForUpdate()->first();
+                if (! $room) {
+                    return 'Phòng của suất nguồn không còn tồn tại';
+                }
+                try {
+                    $this->assertActiveSchedule($payload, $room);
+                } catch (ValidationException $exception) {
+                    return $exception->getMessage();
+                }
+                $conflict = $this->findConflicts($payload);
+                if ($conflict->isNotEmpty()) {
+                    return $this->formatConflicts($conflict);
+                }
+                Showtime::create($payload);
+
+                return null;
+            }, 3);
+            if ($skipReason !== null) {
+                $skipped[] = $skipReason;
                 continue;
             }
-
-            Showtime::create($payload);
             $created++;
         }
 
@@ -258,7 +376,11 @@ class ShowtimeController extends Controller
         $start = Carbon::parse($data['start_time']);
         $end = Carbon::parse($data['end_time']);
 
+        if ($data['status'] !== 'active') {
+            return collect();
+        }
         $query = Showtime::with(['movie', 'room'])
+            ->where('status', 'active')
             ->where('room_id', $data['room_id'])
             ->where(function ($q) use ($start, $end) {
                 $q->where('start_time', '<', $end)
@@ -269,7 +391,7 @@ class ShowtimeController extends Controller
             $query->where('id', '!=', $ignoreId);
         }
 
-        return $query->get();
+        return $query->lockForUpdate()->get();
     }
 
     private function formatConflicts(Collection $conflicts): string

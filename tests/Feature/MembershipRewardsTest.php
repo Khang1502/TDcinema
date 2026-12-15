@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Cinema, Invoice, MembershipLevel, Movie, Payment, Promotion, Room, Seat, Showtime, User};
+use App\Models\{Cinema, FoodItem, Invoice, MembershipLevel, Movie, Payment, Promotion, Room, Seat, Showtime, User};
 use App\Services\{MembershipService, PromotionService};
 use Database\Seeders\MembershipRewardsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -88,7 +88,8 @@ class MembershipRewardsTest extends TestCase
         $movie = Movie::create(['title'=>'Rewards test','duration'=>90,'status'=>'now_showing']);
         $show = Showtime::create(['movie_id'=>$movie->id,'room_id'=>$room->id,'start_time'=>now()->addDay(),'end_time'=>now()->addDay()->addHours(2),'base_price'=>100000,'status'=>'active']);
         $this->actingAs($user)->postJson(route('booking.hold',$show),['seats'=>['A1']])->assertOk();
-        $this->get(route('booking.payment',['showtime'=>$show,'combo_total'=>20000]))->assertOk()->assertViewHas('memberDiscount',24000);
+        $combo = FoodItem::create(['name' => 'Combo Stars', 'price' => 20000, 'status' => 'available']);
+        $this->get(route('booking.payment',['showtime'=>$show,'items'=>[$combo->id=>1]]))->assertOk()->assertViewHas('memberDiscount',24000);
         $this->postJson(route('booking.promo.apply'),['code'=>'DIAMOND40','showtime_id'=>$show->id])->assertJsonPath('discount',48000)->assertJsonPath('total',72000);
         $this->get(route('booking.payment',$show))->assertViewHas('promoDiscount',48000);
         $response = $this->post(route('booking.payment.process',$show),['payment_method'=>'momo','promo_code'=>'DIAMOND40']);

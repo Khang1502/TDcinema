@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\{Cinema, Movie};
 use App\Services\RevenueReportService;
+use App\Support\AssignedCinema;
 use Box\Spout\Writer\Common\Creator\{WriterEntityFactory, Style\StyleBuilder};
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -21,6 +22,10 @@ class RevenueReportController extends Controller
             'movie_id' => ['nullable','integer','exists:movies,id'], 'cinema_id' => ['nullable','integer','exists:cinemas,id'],
             'tab' => ['nullable','in:overview,movies,cinemas,transactions'], 'period' => ['nullable','in:all'],
         ]);
+        $assignedCinemaId = AssignedCinema::id($request->user());
+        abort_if($assignedCinemaId && isset($data['cinema_id']) && (int) $data['cinema_id'] !== $assignedCinemaId, 403,
+            'Không được xem báo cáo của rạp khác.');
+        if ($assignedCinemaId) $data['cinema_id'] = $assignedCinemaId;
         $first = $request->input('period') === 'all' ? DB::table('payments')->min(DB::raw('COALESCE(paid_at,created_at)')) : null;
         $from = $data['from'] ?? ($first ? Carbon::parse($first)->toDateString() : now()->startOfMonth()->toDateString());
         $to = $data['to'] ?? now()->toDateString();
@@ -37,7 +42,8 @@ class RevenueReportController extends Controller
         return view('admin.reports.index', [
             'filters'=>$filters, 'report'=>$report, 'transactions'=>$transactions,
             'movieRows'=>$paginator($report['movies'], 'movies_page'), 'cinemaRows'=>$paginator($report['cinemas'], 'cinemas_page'),
-            'movieOptions'=>Movie::orderBy('title')->get(['id','title','status']), 'cinemaOptions'=>Cinema::orderBy('name')->get(['id','name']),
+            'movieOptions'=>Movie::orderBy('title')->get(['id','title','status']),
+            'cinemaOptions'=>Cinema::when(AssignedCinema::id($request->user()), fn ($q, $id) => $q->whereKey($id))->orderBy('name')->get(['id','name']),
         ]);
     }
 
@@ -66,7 +72,7 @@ class RevenueReportController extends Controller
             $add(['Cách tính', 'Theo ngày thanh toán (ngày tạo nếu thiếu) và trạng thái hiện tại. Tổng thu gồm giao dịch đã thanh toán và đã hoàn. Doanh thu = tổng thu - hoàn tiền.']);
             $add(['Combo', 'Giá trị combo trước giảm giá là thông tin đối chiếu; đã nằm trong thanh toán, không cộng thêm vào doanh thu.']);
             $add(['Chỉ số', 'Giá trị'], true);
-            foreach (['received'=>'Tổng thu vé (VND)','refunded'=>'Tiền vé đã hoàn (VND)','revenue'=>'Doanh thu vé (VND)','sold_tickets'=>'Vé đã bán còn hiệu lực','used_tickets'=>'Vé đã check-in','settled_tickets'=>'Vé có giao dịch đã thu / hoàn','paid_transactions'=>'Giao dịch vé đã thanh toán','refunded_transactions'=>'Giao dịch hoàn tiền','failed_transactions'=>'Giao dịch thất bại','booked_tickets'=>'Vé tạo trong kỳ','cancelled_tickets'=>'Vé tạo trong kỳ đã hủy','pending_tickets'=>'Vé tạo trong kỳ chờ thanh toán','combo_orders'=>'Đơn combo hoàn tất kèm vé trong báo cáo','combo_value'=>'Giá trị combo trước giảm giá (VND)','food_orders'=>'Đơn bắp nước độc lập đã thanh toán','food_revenue'=>'Doanh thu bắp nước độc lập (VND)','total_revenue'=>'Tổng doanh thu vé và bắp nước (VND)'] as $key=>$label) $add([$label,in_array($key,['received','refunded','revenue','combo_value','food_revenue','total_revenue'],true) ? (float)$report['summary'][$key] : (int)$report['summary'][$key]]);
+            foreach (['received'=>'Tổng thu vé (VND)','refunded'=>'Tiền vé đã hoàn (VND)','revenue'=>'Doanh thu vé (VND)','sold_tickets'=>'Vé đã bán đã thu','used_tickets'=>'Vé đã check-in','settled_tickets'=>'Vé có giao dịch đã thu / hoàn','paid_transactions'=>'Giao dịch vé đã thanh toán','refunded_transactions'=>'Giao dịch hoàn tiền','failed_transactions'=>'Giao dịch thất bại','booked_tickets'=>'Vé tạo trong kỳ','cancelled_tickets'=>'Vé tạo trong kỳ đã hủy','no_show_tickets'=>'Vé tạo trong kỳ đã thanh toán nhưng không đến','pending_tickets'=>'Vé tạo trong kỳ chờ thanh toán','combo_orders'=>'Đơn combo hoàn tất kèm vé trong báo cáo','combo_value'=>'Giá trị ghi trên đơn combo (VND)','food_orders'=>'Giao dịch bắp nước đã thu','food_received'=>'Tiền bắp nước đã thu (VND)','food_refunded'=>'Tiền bắp nước đã hoàn (VND)','food_revenue'=>'Doanh thu bắp nước (VND)','total_revenue'=>'Tổng doanh thu vé và bắp nước (VND)','unallocated_captures'=>'Khoản thu chờ đối soát (giao dịch)','unallocated_received'=>'Khoản thu chờ đối soát (VND)','unallocated_refunded'=>'Khoản chờ đối soát đã hoàn (VND)','unallocated_revenue'=>'Khoản chờ đối soát còn lại (VND)'] as $key=>$label) $add([$label,in_array($key,['received','refunded','revenue','combo_value','food_received','food_refunded','food_revenue','total_revenue','unallocated_received','unallocated_refunded','unallocated_revenue'],true) ? (float)$report['summary'][$key] : (int)$report['summary'][$key]]);
             $columns = ['Tổng thu (VND)','Hoàn tiền (VND)','Doanh thu còn lại (VND)','Vé đã bán','Vé check-in','Số giao dịch'];
             $metrics = fn ($row) => [(float)$row['received'],(float)$row['refunded'],(float)$row['revenue'],(int)$row['sold_tickets'],(int)$row['used_tickets'],(int)$row['transactions']];
             $sheet('Theo phim', array_merge(['ID phim','Phim','Trạng thái'], $columns));
@@ -79,6 +85,15 @@ class RevenueReportController extends Controller
             foreach ($report['daily'] as $row) $add(array_merge([$row->date], $metrics((array)$row)));
             $sheet('Phương thức thanh toán', array_merge(['Phương thức'], $columns));
             foreach ($report['methods'] as $row) $add(array_merge([$methodLabels[$row->method] ?? $row->method], $metrics((array)$row)));
+            $foodColumns = ['Tổng thu (VND)', 'Đã hoàn (VND)', 'Doanh thu còn lại (VND)', 'Khoản thu', 'Khoản hoàn'];
+            $foodMetrics = fn ($row) => [(float)$row->received, (float)$row->refunded,
+                (float)$row->revenue, (int)$row->paid_transactions, (int)$row->refunded_transactions];
+            $sheet('Theo ngày bắp nước', array_merge(['Ngày'], $foodColumns));
+            foreach ($report['foodDaily'] as $row) $add(array_merge([$row->date], $foodMetrics($row)));
+            $sheet('Theo rạp bắp nước', array_merge(['ID rạp', 'Rạp'], $foodColumns));
+            foreach ($report['foodCinemas'] as $row) $add(array_merge([$row->id, $row->name], $foodMetrics($row)));
+            $sheet('Phương thức bắp nước', array_merge(['Phương thức'], $foodColumns));
+            foreach ($report['foodMethods'] as $row) $add(array_merge([$methodLabels[$row->method] ?? $row->method], $foodMetrics($row)));
             $sheet('Chi tiết giao dịch', ['ID giao dịch','ID vé','Mã đặt vé','Ngày ghi nhận','Khách hàng','Phim','Rạp','Phòng','Ghế','Suất chiếu','Phương thức','Trạng thái thanh toán','Trạng thái vé','Giá vé trước giảm (VND)','Số tiền giao dịch (VND)']);
             foreach ($service->details($filters)->cursor() as $row) $add([$row->id,$row->ticket_id,$row->qr_code,$row->recorded_at,$row->customer_name,$row->movie_title,$row->cinema_name,$row->room_name,$row->seat_row.$row->seat_number,$row->start_time,$methodLabels[$row->method] ?? $row->method,RevenueReportService::STATUSES[$row->status] ?? $row->status,$row->ticket_status,(float)$row->price,(float)$row->amount]);
             $writer->close();

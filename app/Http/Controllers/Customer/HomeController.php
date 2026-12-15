@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Customer;
 
 use App\Http\Controllers\Controller;
 use App\Models\Movie;
+use App\Models\Order;
 use App\Models\Banner;
 use App\Models\CinemaCornerItem;
 use App\Models\CinemaCornerSetting;
@@ -15,6 +16,9 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 use App\Services\TicketExpiryService;
+use App\Services\TicketEmailService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Log;
 
 class HomeController extends Controller
 {
@@ -73,6 +77,7 @@ class HomeController extends Controller
     {
         $userId = Auth::id();
         $expiry->expireOverdue(userId: $userId);
+        $legacyTicketStatus = ! $expiry->supportsNoShowStatus();
         $bookings = Ticket::query()
             ->where('user_id', $userId)
             ->selectRaw('MIN(id) as first_ticket_id, qr_code, showtime_id, MAX(created_at) as latest_at')
@@ -82,20 +87,35 @@ class HomeController extends Controller
             ->orderByDesc('first_ticket_id')
             ->paginate(5);
 
-        $bookings->getCollection()->transform(function ($booking) use ($userId) {
-            $tickets = Ticket::with(['showtime.movie', 'showtime.room.cinema', 'seat', 'payment', 'foodOrders.items'])
+        $bookings->getCollection()->transform(function ($booking) use ($userId, $legacyTicketStatus) {
+            $tickets = Ticket::with(['showtime.movie', 'showtime.room.cinema', 'seat', 'payment', 'paidPayment', 'order', 'foodOrders.items', 'foodOrders.order'])
+                ->when(\Illuminate\Support\Facades\Schema::hasTable('payment_allocations'),
+                    fn ($query) => $query->with('paymentAllocations.payment'))
                 ->where('user_id', $userId)
                 ->where('showtime_id', $booking->showtime_id)
                 ->when($booking->qr_code, fn ($query) => $query->where('qr_code', $booking->qr_code),
                     fn ($query) => $query->whereKey($booking->first_ticket_id))
                 ->orderBy('id')
                 ->get();
+            if ($legacyTicketStatus) {
+                foreach ($tickets as $ticket) {
+                    if (in_array($ticket->status, ['pending', 'confirmed'], true)
+                        && $ticket->showtime?->status === 'active'
+                        && $ticket->showtime->end_time <= now()
+                        && $ticket->paidCapture() !== null) {
+                        $ticket->status = 'no_show';
+                    }
+                }
+            }
             $booking->setRelation('tickets', $tickets);
-            $code = $booking->qr_code ?: 'TICKET-'.$booking->first_ticket_id;
-            $booking->checkin_code = $code;
-            $booking->qr_data_uri = 'data:image/svg+xml;base64,'.base64_encode(
-                QrCode::format('svg')->encoding('UTF-8')->size(220)->margin(1)->generate($code)
-            );
+            $firstTicket = $tickets->first();
+            $booking->checkin_code = $firstTicket?->order_id
+                ? $firstTicket->order?->publicReceiptCode()
+                : ($booking->qr_code ?: 'TICKET-'.$booking->first_ticket_id);
+            $booking->qr_data_uri = $booking->checkin_code
+                ? 'data:image/svg+xml;base64,'.base64_encode(
+                    QrCode::format('svg')->encoding('UTF-8')->size(220)->margin(1)->generate($booking->checkin_code)
+                ) : null;
             return $booking;
         });
 
@@ -105,5 +125,23 @@ class HomeController extends Controller
             ->sum('amount');
 
         return view('customer.tickets.index', compact('bookings', 'totalSpent'));
+    }
+
+    public function resendTicket(Order $order, TicketEmailService $emails): RedirectResponse
+    {
+        abort_unless((int) $order->user_id === (int) Auth::id(), 404);
+
+        try {
+            if (! $emails->send($order)) {
+                return back()->withErrors(['ticket' => 'Lượt đặt này không còn vé đã thanh toán và hợp lệ để gửi lại.']);
+            }
+        } catch (\Throwable $exception) {
+            Log::warning('Ticket email resend failed', ['order_id' => $order->id,
+                'user_id' => Auth::id(), 'exception' => $exception]);
+
+            return back()->withErrors(['ticket' => 'Chưa thể gửi email vé. Vui lòng thử lại sau.']);
+        }
+
+        return back()->with('success', 'Đã gửi lại vé vào email tài khoản của bạn.');
     }
 }

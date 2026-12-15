@@ -14,8 +14,9 @@ class TicketsPaymentsSeeder extends Seeder
 {
     public function run(): void
     {
-        Ticket::truncate();
-        Payment::truncate();
+        if (Ticket::exists() || Payment::exists()) {
+            return;
+        }
 
         $user     = User::where('email', 'customer@example.com')->first();
         $showtime = Showtime::first();

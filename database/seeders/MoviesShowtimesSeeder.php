@@ -12,8 +12,9 @@ class MoviesShowtimesSeeder extends Seeder
 {
     public function run(): void
     {
-        Showtime::truncate();
-        Movie::truncate();
+        if (Showtime::exists() || Movie::exists()) {
+            return;
+        }
 
         $movie1 = Movie::create([
             'title'        => 'Dune: Part Two',
@@ -26,6 +27,7 @@ class MoviesShowtimesSeeder extends Seeder
             'actors'       => 'Timothée Chalamet, Zendaya',
             'trailer_url'  => 'https://youtube.com/...',
             'release_date' => Carbon::now()->subDays(10),
+            'status'       => 'now_showing',
             'rating_avg'   => 4.6,
             'review_count' => 0,
         ]);
@@ -41,6 +43,7 @@ class MoviesShowtimesSeeder extends Seeder
             'actors'       => 'Jack Black',
             'trailer_url'  => 'https://youtube.com/...',
             'release_date' => Carbon::now()->subDays(5),
+            'status'       => 'now_showing',
             'rating_avg'   => 4.3,
             'review_count' => 0,
         ]);

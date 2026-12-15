@@ -11,12 +11,10 @@ class UsersSeeder extends Seeder
 {
     public function run(): void
     {
-        User::truncate();
-
         $basicLevel = MembershipLevel::where('name', 'Thành viên mới')->first();
 
         // Admin
-        User::create([
+        User::firstOrCreate(['email' => 'admin@example.com'], [
             'name'               => 'Admin Name',
             'email'              => 'admin@example.com',
             'password'           => Hash::make('123456'),
@@ -27,7 +25,7 @@ class UsersSeeder extends Seeder
         ]);
 
         // Manager
-        User::create([
+        User::firstOrCreate(['email' => 'manager@example.com'], [
             'name'               => 'Manager User',
             'email'              => 'manager@example.com',
             'password'           => Hash::make('123456'),
@@ -38,7 +36,7 @@ class UsersSeeder extends Seeder
         ]);
 
         // Staff
-        User::create([
+        User::firstOrCreate(['email' => 'staff@example.com'], [
             'name'               => 'Staff User',
             'email'              => 'staff@example.com',
             'password'           => Hash::make('123456'),
@@ -49,7 +47,7 @@ class UsersSeeder extends Seeder
         ]);
 
         // Khách hàng demo
-        User::create([
+        User::firstOrCreate(['email' => 'customer@example.com'], [
             'name'               => 'Nguyễn Văn A',
             'email'              => 'customer@example.com',
             'password'           => Hash::make('123456'),

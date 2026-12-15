@@ -17,7 +17,8 @@ class AdminPermissionsTest extends TestCase
 
     public function test_basic_admin_can_manage_tickets_but_cannot_manage_movies(): void
     {
-        $staff = User::factory()->create(['role' => 'staff']);
+        $cinema = Cinema::create(['name' => 'Rạp được phân công', 'address' => 'A', 'city' => 'HCM']);
+        $staff = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
 
         $this->actingAs($staff)->get('/admin/tickets')->assertOk();
         $this->actingAs($staff)->get('/admin/movies')->assertForbidden();
@@ -30,7 +31,8 @@ class AdminPermissionsTest extends TestCase
 
     public function test_manager_can_manage_content_and_reports_but_not_permissions(): void
     {
-        $manager = User::factory()->create(['role' => 'manager']);
+        $cinema = Cinema::create(['name' => 'Rạp quản lý', 'address' => 'Test', 'city' => 'HCM']);
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]);
 
         $this->actingAs($manager)->get('/admin/movies')->assertOk();
         $this->actingAs($manager)->get('/admin/export-excel')->assertSuccessful();
@@ -219,7 +221,8 @@ class AdminPermissionsTest extends TestCase
 
     public function test_manager_can_open_each_report_period(): void
     {
-        $this->actingAs(User::factory()->create(['role' => 'manager']));
+        $cinema = Cinema::create(['name' => 'Rạp báo cáo', 'address' => 'Test', 'city' => 'HCM']);
+        $this->actingAs(User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]));
         foreach (['day', 'month', 'year'] as $range) {
             $this->get('/admin/dashboard?range='.$range)->assertOk()->assertSee('Tổng doanh thu');
         }

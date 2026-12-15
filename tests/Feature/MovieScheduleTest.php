@@ -55,7 +55,10 @@ class MovieScheduleTest extends TestCase
         $result=app(MovieScheduleService::class)->fill(2);
         $this->assertSame(1,$result['deleted']); $this->assertSame(1,$result['closed']);
         $this->assertModelMissing($unused); $this->assertSame('cancelled',$booked->fresh()->status);
-        $this->assertSame($ticketData,$ticket->fresh()->getAttributes());
+        $this->assertSame($ticketData['qr_code'], $ticket->fresh()->qr_code);
+        $this->assertEquals($ticketData['price'], $ticket->fresh()->price);
+        $this->assertSame('cancelled', $ticket->fresh()->status);
+        $this->assertDatabaseCount('refund_requests', 0);
         $this->assertSame(0,$coming->showtimes()->where('status','active')->count());
         $this->assertTrue($current->showtimes()->where('status','active')->exists());
     }

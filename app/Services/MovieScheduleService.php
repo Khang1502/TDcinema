@@ -14,7 +14,13 @@ class MovieScheduleService
     {
         $query = Showtime::whereHas('movie', fn ($q) => $q->where('status', 'upcoming'))
             ->when($movie, fn ($q) => $q->where('movie_id', $movie->id));
-        $closed = (clone $query)->has('tickets')->where('status', '!=', 'cancelled')->update(['status' => 'cancelled']);
+        $closed = 0;
+        foreach ((clone $query)->has('tickets')->where('status', '!=', 'cancelled')
+            ->orderBy('id')->pluck('id') as $showtimeId) {
+            app(ShowtimeCancellationService::class)->cancel((int) $showtimeId, auth()->id(),
+                'Lịch tự động đóng suất của phim chưa mở bán');
+            $closed++;
+        }
         $deleted = (clone $query)->doesntHave('tickets')->delete();
         return compact('closed', 'deleted');
     }

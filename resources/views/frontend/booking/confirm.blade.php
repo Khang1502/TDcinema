@@ -52,10 +52,16 @@
                     <div class="item"><span class="label">Ngày</span><span class="value">{{ \Carbon\Carbon::parse($showtime->start_time)->format('d/m/Y') }}</span></div>
                     <div class="item"><span class="label">Suất chiếu</span><span class="value">{{ \Carbon\Carbon::parse($showtime->start_time)->format('H:i') }}</span></div>
                     <div class="item"><span class="label">Ghế</span><span class="value">{{ $selectedSeats->implode(', ') ?: 'N/A' }}</span></div>
-                    @if(!empty($success) && !empty($foodPickupCode))
-                        <div class="item"><span class="label">Mã nhận bắp nước</span><span class="value">{{ $foodPickupCode }}</span></div>
-                    @endif
                 </div>
+
+                @if(!empty($success) && !empty($foodPickupCode))
+                    <div class="food-pickup-qr">
+                        <div class="food-pickup-qr__title">QR nhận bắp nước</div>
+                        <img src="{{ \App\Support\FoodPickupQr::dataUri($foodPickupCode) }}" alt="QR nhận bắp nước {{ $foodPickupCode }}" width="176" height="176">
+                        <p>Đưa QR này cho nhân viên tại quầy bắp nước.</p>
+                        <span>Mã dự phòng: {{ $foodPickupCode }}</span>
+                    </div>
+                @endif
 
                 <div class="divider"></div>
                 <div class="list">
@@ -68,18 +74,28 @@
             </div>
 
             <div class="panel">
+                @if(!empty($success) && !empty($bookingCode))
                 <div class="ticket-box">
                     <div class="label">Mã vé</div>
-                    <div class="ticket-id">{{ $bookingCode ?? strtoupper(substr(md5(now()), 0, 10)) }}</div>
+                    <div class="ticket-id">{{ $bookingCode }}</div>
                     @if(!empty($qrUrl))
                         <img src="{{ $qrUrl }}" alt="QR code" style="width:160px;height:160px;object-fit:contain;margin:10px auto 6px;display:block;">
                     @endif
                     <div class="muted">Vui lòng xuất trình mã hoặc QR này khi vào rạp.</div>
                 </div>
+                @elseif(!empty($success))
+                <div class="ticket-box"><div class="label">Mã vé chưa sẵn sàng</div><div class="muted">Vui lòng liên hệ rạp để kiểm tra mã vé của lượt đặt.</div></div>
+                @else
+                <div class="ticket-box"><div class="label">Chưa phát hành vé</div><div class="muted">Giao dịch chưa thành công nên chưa có mã vé để sử dụng.</div></div>
+                @endif
                 <div class="actions">
-                    <a class="btn btn-primary" href="#">Xem E-Ticket</a>
-                    <button class="btn btn-outline" onclick="window.print()">In vé</button>
+                    @if(!empty($success))
+                    <a class="btn btn-primary" href="{{ route('customer.tickets') }}">Xem E-Ticket</a>
+                    @if(!empty($bookingCode) && !empty($orderId))
+                    <a class="btn btn-outline" href="{{ route('customer.tickets.print', $orderId) }}">In vé</a>
+                    @endif
                     <button type="button" class="btn btn-neutral" data-share-ticket>Chia sẻ</button>
+                    @endif
                     <a class="btn btn-outline" href="{{ route('home') }}">Về trang chủ</a>
                 </div>
             </div>

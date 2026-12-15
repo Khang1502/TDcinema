@@ -53,11 +53,14 @@ class PromoController extends Controller
         $hold = $holds->active($showtime->id);
         if (! $hold) return response()->json(['success' => false, 'message' => 'Thời gian giữ ghế đã hết. Vui lòng chọn lại ghế.'], 422);
         $total = $booking->calculateTicketTotal($showtime, collect($hold['seats'])) + max(0, (float) session('booking.combo_total', 0));
-        $promotion = $promotions->findAvailable($data['code']);
+        $promotion = $promotions->findAvailableForUser($data['code'], $request->user(), cinemaId: $showtime->room?->cinema_id);
+        $quote = $promotions->quote($promotion, $request->user(), $total, 0, $showtime->room?->cinema_id);
         session()->put('booking.promo_code', $promotion->code);
 
         return response()->json(['success' => true, 'code' => $promotion->code, 'name' => $promotion->name,
-            'discount' => $promotion->discountFor($total), 'total' => max(0, $total - $promotion->discountFor($total)), 'message' => 'Áp dụng mã thành công.']);
+            'discount' => $quote['total_discount'], 'promo_discount' => $quote['promotion_discount'],
+            'member_discount' => $quote['member_discount'], 'stacked' => $promotion->stack_with_membership,
+            'total' => $quote['amount_due'], 'message' => 'Áp dụng mã thành công.']);
     }
 
     public function remove(Request $request, BookingHoldService $holds, BookingService $booking, \App\Services\MembershipService $membership): JsonResponse

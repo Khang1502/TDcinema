@@ -22,6 +22,12 @@
         .combo-name{font-weight:700;font-size:16px;margin-bottom:6px;}
         .combo-desc{color:#4b5563;font-size:14px;line-height:1.4;max-height:40px;overflow:hidden;}
         .combo-price{color:var(--p);font-weight:800;margin-top:6px;}
+        .combo-stock-state{display:inline-block;margin-top:7px;padding:5px 9px;border-radius:7px;background:#fff0ed;color:#b42318;font-size:12px;font-weight:800;}
+        .combo-item--sold-out,.combo-item--paused{border-radius:10px;padding-left:10px;padding-right:10px;}
+        .combo-item--sold-out{background:#fff6f5;outline:1px solid #fecaca;}
+        .combo-item--paused{background:#fffaeb;outline:1px solid #fcd34d;}
+        .combo-item--sold-out .combo-thumb,.combo-item--paused .combo-thumb{opacity:.45;filter:grayscale(1);}
+        .combo-stock-state--paused{background:#ffedc0;color:#92400e;}
         .qty{display:flex;align-items:center;gap:8px;justify-content:flex-end;}
         .qty button{width:32px;height:32px;border:1px solid #e5e7eb;background:#fff;border-radius:6px;cursor:pointer;font-weight:700;color:#111827;}
         .qty button:disabled{opacity:.5;cursor:not-allowed;}

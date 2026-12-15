@@ -8,7 +8,8 @@ class AdminAccess
 {
     public static function allows(?User $user, string $permission): bool
     {
-        if (!$user || $user->status === 'blocked' || $user->is_active === false || $user->is_active === 0) {
+        if (!$user || ! in_array($user->role, ['admin', 'manager', 'staff'], true)
+            || $user->status !== 'active' || ! (bool) $user->is_active || $user->trashed()) {
             return false;
         }
 

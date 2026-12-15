@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Cinema, Invoice, MembershipLevel, MembershipSetting, MembershipTransaction, Movie, Payment, Promotion, Room, Seat, Showtime, User};
+use App\Models\{Cinema, FoodItem, FoodOrder, Invoice, MembershipLevel, MembershipSetting, MembershipTransaction, Movie, Order, Payment, PaymentAllocation, Promotion, RefundRequest, Room, Seat, Showtime, Ticket, User};
 use App\Services\MembershipService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -27,7 +27,8 @@ class MembershipProgramTest extends TestCase
         $movie = Movie::create(['title'=>'Phim thành viên','duration'=>90,'status'=>'now_showing']);
         $showtime = Showtime::create(['movie_id'=>$movie->id,'room_id'=>$room->id,'start_time'=>now()->addDay(),'end_time'=>now()->addDay()->addHours(2),'base_price'=>60000,'status'=>'active']);
         $this->actingAs($user)->postJson(route('booking.hold',$showtime),['seats'=>['A1','A2']])->assertOk();
-        $this->get(route('booking.payment',['showtime'=>$showtime,'combo_total'=>20000]))->assertOk();
+        $combo = FoodItem::create(['name' => 'Combo thành viên', 'price' => 20000, 'status' => 'available']);
+        $this->get(route('booking.payment',['showtime'=>$showtime,'items'=>[$combo->id=>1]]))->assertOk();
         return $showtime;
     }
 
@@ -48,6 +49,151 @@ class MembershipProgramTest extends TestCase
             $this->actingAs($user)->get(route($route))->assertOk()->assertSee('Thành viên bạc')->assertSee('1.250')->assertDontSee('Tổng chi tiêu 2025')->assertDontSee('@else');
         }
         $this->get(route('home'))->assertSee('Thành viên bạc');
+    }
+    public function test_tier_score_stays_independent_from_spendable_stars(): void
+    {
+        $user = $this->customer(100);
+        $user->forceFill(['tier_points' => 3000])->save();
+        $membership = app(MembershipService::class);
+
+        $summary = $membership->summary($user->fresh());
+        $this->assertSame(100, $summary['points']);
+        $this->assertSame(3000, $summary['tier_points']);
+        $this->assertSame('Thành viên vàng', $summary['level']->name);
+        $this->assertSame('Thành viên vàng', $user->fresh()->member_tier->name);
+        $this->assertSame(10000, $membership->discount($user->fresh(), 100000));
+
+        $this->actingAs($user->fresh())->get(route('customer.membership'))->assertOk()
+            ->assertSeeText('100 Stars khả dụng')
+            ->assertSeeText('3.000 điểm xét hạng');
+        $gift = Promotion::create(['name' => 'Quà hạng vàng', 'code' => 'TIER-GIFT',
+            'type' => 'fixed', 'value' => 10000, 'start_date' => today(),
+            'end_date' => today()->addDay(), 'status' => 'active',
+            'is_member_gift' => true, 'min_member_points' => 3000]);
+        $this->assertTrue(Promotion::eligibleFor($user->fresh())->whereKey($gift)->exists());
+        $user->forceFill(['points' => 0])->save();
+        $this->assertSame('Thành viên vàng', $user->fresh()->member_tier->name);
+        $this->assertTrue(Promotion::eligibleFor($user->fresh())->whereKey($gift)->exists());
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->get(route('admin.membership.members', [
+            'level' => MembershipLevel::where('min_points', 3000)->value('id'),
+        ]))->assertOk()->assertSee($user->email);
+        $memberInDebt = $this->customer(0);
+        $memberInDebt->forceFill(['tier_points' => -60])->save();
+        $this->get(route('admin.membership.members', [
+            'level' => MembershipLevel::where('min_points', 0)->value('id'),
+        ]))->assertOk()->assertSee($memberInDebt->email);
+    }
+
+    public function test_membership_page_counts_paid_booking_occasions_without_double_counting_seats_or_food(): void
+    {
+        $member = $this->customer();
+        $other = $this->customer();
+        $manager = User::factory()->create(['role' => 'manager']);
+        $cinema = Cinema::create(['name' => 'Rạp đếm lượt mua', 'address' => '1 Test', 'city' => 'HCM']);
+        $room = Room::create(['cinema_id' => $cinema->id, 'name' => 'R1', 'type' => '2D']);
+        $movie = Movie::create(['title' => 'Phim đếm lượt mua', 'duration' => 90, 'status' => 'now_showing']);
+        $showtime = Showtime::create(['movie_id' => $movie->id, 'room_id' => $room->id,
+            'start_time' => now()->addDay(), 'end_time' => now()->addDay()->addHours(2),
+            'base_price' => 80000, 'status' => 'active']);
+        $seats = collect(range(1, 8))->mapWithKeys(fn (int $number) => [$number =>
+            Seat::create(['room_id' => $room->id, 'seat_row' => 'A', 'seat_number' => $number])]);
+        $makeOrder = fn (User $buyer, int $amount) => Order::create([
+            'user_id' => $buyer->id, 'cinema_id' => $cinema->id,
+            'source' => 'online', 'status' => 'paid', 'total_amount' => $amount]);
+        $makeTicket = fn (int $number, User $buyer, ?Order $order = null) => Ticket::create([
+            'order_id' => $order?->id, 'user_id' => $buyer->id,
+            'showtime_id' => $showtime->id, 'seat_id' => $seats[$number]->id,
+            'price' => 80000, 'status' => 'confirmed', 'booked_at' => now()]);
+        $paid = fn (Ticket $ticket, ?Order $order = null, string $status = 'paid') => Payment::create([
+            'order_id' => $order?->id, 'ticket_id' => $ticket->id,
+            'amount' => 80000, 'method' => 'bank_transfer', 'status' => $status,
+            'paid_at' => $status === 'paid' ? now() : null]);
+
+        $twoSeats = $makeOrder($member, 160000);
+        $paid($makeTicket(1, $member, $twoSeats), $twoSeats);
+        $paid($makeTicket(2, $member, $twoSeats), $twoSeats);
+        $refundedOrder = $makeOrder($member, 80000);
+        $refundedTicket = $makeTicket(3, $member, $refundedOrder);
+        $refundedPayment = $paid($refundedTicket, $refundedOrder);
+        $refundedTicket->update(['status' => 'cancelled']);
+        RefundRequest::create(['order_id' => $refundedOrder->id,
+            'ticket_id' => $refundedTicket->id, 'payment_id' => $refundedPayment->id,
+            'cinema_id' => $cinema->id, 'requested_by' => $manager->id,
+            'amount' => 80000, 'status' => 'approved', 'reason' => 'Đã hoàn vé']);
+        $paid($makeTicket(4, $member));
+        Payment::create(['ticket_id' => $makeTicket(8, $member)->id,
+            'amount' => 80000, 'method' => 'bank_transfer',
+            'status' => 'refunded', 'paid_at' => now()]);
+        $failedOrder = $makeOrder($member, 80000);
+        $paid($makeTicket(5, $member, $failedOrder), $failedOrder, 'failed');
+        $foodOnly = $makeOrder($member, 20000);
+        $food = FoodOrder::create(['order_id' => $foodOnly->id, 'total_price' => 20000,
+            'status' => 'completed']);
+        Payment::create(['order_id' => $foodOnly->id, 'food_order_id' => $food->id,
+            'amount' => 20000, 'method' => 'bank_transfer', 'status' => 'paid', 'paid_at' => now()]);
+        $paid($makeTicket(6, $other, $makeOrder($other, 80000)));
+
+        $allocatedOrder = $makeOrder($member, 100000);
+        $allocatedTicket = $makeTicket(7, $member, $allocatedOrder);
+        $allocatedFood = FoodOrder::create(['order_id' => $allocatedOrder->id,
+            'total_price' => 20000, 'status' => 'completed']);
+        $capture = Payment::create(['order_id' => $allocatedOrder->id,
+            'food_order_id' => $allocatedFood->id, 'amount' => 100000,
+            'method' => 'bank_transfer', 'status' => 'paid', 'paid_at' => now()]);
+        foreach ([['ticket_id' => $allocatedTicket->id, 'amount' => 80000],
+            ['food_order_id' => $allocatedFood->id, 'amount' => 20000]] as $share) {
+            PaymentAllocation::create($share + ['payment_id' => $capture->id,
+                'allocated_by' => $manager->id, 'evidence_reference' => 'QA-MEMBER-COUNT',
+                'evidence_note' => 'Phân bổ khoản thu kiểm thử', 'allocated_at' => now()]);
+        }
+
+        $this->assertSame(5, app(MembershipService::class)->pageData($member)['paidBookingCount']);
+        $this->actingAs($member)->get(route('customer.membership'))
+            ->assertOk()->assertViewHas('paidBookingCount', 5)
+            ->assertSeeText('Lượt mua vé đã thanh toán');
+        auth()->logout();
+        $this->get(route('membership.index'))->assertOk()
+            ->assertDontSeeText('Lượt mua vé đã thanh toán')
+            ->assertDontSeeText('Tổng chi tiêu hợp lệ');
+    }
+    public function test_membership_page_preserves_fractional_vnd_in_eligible_spend(): void
+    {
+        $member = $this->customer();
+        $member->forceFill(['total_spent' => '120000.25'])->save();
+
+        $this->actingAs($member)->get(route('customer.membership'))
+            ->assertOk()->assertSeeText('Tổng chi tiêu hợp lệ')
+            ->assertSeeText('120.000,25 đ');
+    }
+    public function test_award_adds_spendable_stars_and_tier_score_once_with_a_snapshot(): void
+    {
+        $user = $this->customer(100);
+        $user->forceFill(['tier_points' => 3000])->save();
+        $showtime = $this->booking($user);
+        $ticket = Ticket::create(['user_id' => $user->id, 'showtime_id' => $showtime->id,
+            'seat_id' => Seat::where('room_id', $showtime->room_id)->value('id'),
+            'price' => 1500, 'status' => 'confirmed', 'booked_at' => now()]);
+        $invoice = Invoice::create(['user_id' => $user->id, 'ticket_id' => $ticket->id,
+            'total_amount' => 1500,
+            'invoice_code' => 'TIER-EARN-1']);
+
+        $this->assertSame(1, app(MembershipService::class)->award($invoice));
+        $this->assertSame(101, $user->fresh()->points);
+        $this->assertSame(3001, $user->fresh()->tier_points);
+        $this->assertSame(1, $invoice->fresh()->tier_points_earned);
+        $this->assertSame(0, app(MembershipService::class)->award($invoice));
+        $this->assertSame(3001, $user->fresh()->tier_points);
+        $this->assertDatabaseCount('membership_transactions', 1);
+    }
+    public function test_tier_migration_refuses_rollback_when_balances_differ(): void
+    {
+        $user = $this->customer(100);
+        $user->forceFill(['tier_points' => 3000])->save();
+        $migration = require database_path('migrations/2026_12_05_000001_separate_membership_tier_points.php');
+
+        $this->expectException(\RuntimeException::class);
+        $migration->down();
     }
     public function test_management_requires_its_own_permission_and_basic_staff_cannot_adjust_points(): void
     {
@@ -118,6 +264,8 @@ class MembershipProgramTest extends TestCase
         $this->get(route('booking.payment',$showtime))->assertViewHas('memberDiscount',7000)->assertViewHas('promoDiscount',7000);
         $response = $this->post(route('booking.payment.process',$showtime),['payment_method'=>'momo','total'=>1]);
         $this->assertSame(1000,$user->fresh()->points);
+        $this->actingAs($user->fresh())->get(route('customer.membership'))
+            ->assertOk()->assertViewHas('summary', fn ($summary) => $summary['eligible_spend_cents'] === 0);
         $url = $response->headers->get('Location');
         $this->get($url)->assertViewHas('success',true)->assertViewHas('grandTotal',133000)->assertViewHas('pointsEarned',133);
         $this->assertEquals(133000,Payment::sum('amount'));
@@ -125,8 +273,11 @@ class MembershipProgramTest extends TestCase
         $this->assertEquals(7000,$invoice->membership_discount);
         $this->assertSame('Thành viên bạc',$invoice->membership_level_name);
         $this->assertSame(1133,$user->fresh()->points);
+        $this->actingAs($user->fresh())->get(route('customer.membership'))
+            ->assertOk()->assertViewHas('summary', fn ($summary) => $summary['eligible_spend_cents'] === 13300000)
+            ->assertSeeText('Tổng chi tiêu hợp lệ')->assertSeeText('133.000 đ');
         $this->assertSame(0,app(MembershipService::class)->award($invoice));
-        $this->get($url)->assertViewHas('success',false);
+        $this->get($url)->assertViewHas('success', true);
         $this->assertDatabaseCount('membership_transactions',1);
         $this->assertSame(1133,$user->fresh()->points);
     }
@@ -150,7 +301,7 @@ class MembershipProgramTest extends TestCase
         $user = $this->customer(1000);
         $showtime = $this->booking($user);
         $response = $this->post(route('booking.payment.process',$showtime),['payment_method'=>'onepay']);
-        $this->get(str_replace('resultCode=0','resultCode=1',$response->headers->get('Location')))->assertViewHas('success',false);
+        $this->get(str_replace('resultCode=0','resultCode=1',$response->headers->get('Location')))->assertForbidden();
         $this->assertSame(1000,$user->fresh()->points);
         $this->assertDatabaseCount('membership_transactions',0);
         MembershipSetting::current()->update(['is_enabled'=>false]);

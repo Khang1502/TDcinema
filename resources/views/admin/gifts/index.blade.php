@@ -8,6 +8,7 @@
 @php
     $filterQuery = array_filter($filters,fn ($value)=>$value !== '');
     $tierUrl = fn ($level=null)=>route('admin.gifts.index',array_merge($filterQuery,['level'=>$level]));
+    $statusUrl = fn ($status=null)=>route('admin.gifts.index',array_filter(array_merge($filterQuery,['status'=>$status]),fn ($value)=>$value !== null && $value !== ''));
     $states = ['active'=>['Đang áp dụng','circle-check'],'upcoming'=>['Sắp diễn ra','calendar-clock'],
         'expired'=>['Hết hạn / đã tắt','circle-x'],'exhausted'=>['Hết lượt','circle-alert']];
 @endphp
@@ -21,7 +22,7 @@
     </header>
     <div class="gifts-stats">
         @foreach([['total','gift','Tổng quà tặng','Tất cả voucher thành viên',''],['active','circle-check','Đang áp dụng','Khách đủ Stars có thể sử dụng','active'],['upcoming','calendar-clock','Sắp diễn ra','Đang chờ đến ngày bắt đầu','upcoming'],['attention','circle-alert','Cần kiểm tra','Hết lượt, hết hạn hoặc đã tắt','attention']] as [$key,$icon,$label,$hint,$tone])
-        <div class="gifts-stat {{ $tone }}"><span class="gifts-stat-icon">@include('admin.partials.icon',['name'=>$icon,'size'=>21])</span><div><span>{{ $label }}</span><strong>{{ number_format($counts[$key]) }}</strong><small>{{ $hint }}</small></div></div>
+        <a class="gifts-stat {{ $tone }} {{ ($filters['status'] ?: 'total') === $key ? 'is-selected' : '' }}" href="{{ $statusUrl($key === 'total' ? null : $key) }}" @if(($filters['status'] ?: 'total') === $key) aria-current="page" @endif><span class="gifts-stat-icon">@include('admin.partials.icon',['name'=>$icon,'size'=>21])</span><div><span>{{ $label }}</span><strong>{{ number_format($counts[$key]) }}</strong><small>{{ $hint }}</small></div></a>
         @endforeach
     </div>
     <section class="gifts-catalog" aria-labelledby="gifts-catalog-title">
@@ -39,7 +40,7 @@
             @if($filters['level'])<input type="hidden" name="level" value="{{ $filters['level'] }}">@endif
             <label class="gifts-search"><span>Tìm quà tặng</span><div>@include('admin.partials.icon',['name'=>'search','size'=>18])<input type="search" name="q" maxlength="150" value="{{ $filters['q'] }}" placeholder="Tên quà hoặc mã voucher..."></div></label>
             <label><span>Loại ưu đãi</span><select name="type"><option value="">Tất cả loại</option><option value="fixed" @selected($filters['type'] === 'fixed')>Giảm theo số tiền</option><option value="percent" @selected($filters['type'] === 'percent')>Giảm theo phần trăm</option></select></label>
-            <label><span>Trạng thái</span><select name="status"><option value="">Tất cả trạng thái</option>@foreach($states as $state=>[$label])<option value="{{ $state }}" @selected($filters['status'] === $state)>{{ $label }}</option>@endforeach</select></label>
+            <label><span>Trạng thái</span><select name="status"><option value="">Tất cả trạng thái</option>@foreach($states as $state=>[$label])<option value="{{ $state }}" @selected($filters['status'] === $state)>{{ $label }}</option>@endforeach<option value="attention" @selected($filters['status'] === 'attention')>Cần kiểm tra</option></select></label>
             <div class="gifts-filter-actions"><button class="gifts-button primary" type="submit">@include('admin.partials.icon',['name'=>'list-filter','size'=>16]) Lọc</button>@if($filterQuery)<a class="gifts-button" href="{{ route('admin.gifts.index') }}">Đặt lại</a>@endif</div>
         </form>
         <div class="gifts-results-heading"><span><strong>{{ number_format($promotions->total()) }}</strong> quà phù hợp @if($filters['level']) · {{ $levels->first(fn ($level)=>(string)$level->id === $filters['level'])?->name ?? 'Mốc Stars khác' }} @endif</span><p>@include('admin.partials.icon',['name'=>'info','size'=>15]) Khách đủ Stars có thể dùng quà của các hạng thấp hơn.</p></div>
@@ -53,10 +54,28 @@
                 <article class="gifts-voucher member-gift-admin-card" data-promotion-id="{{ $promotion->id }}" data-gift-status="{{ $state }}">
                     <div class="gifts-voucher-value {{ $promotion->type === 'fixed' && $promotion->value >= 1000000 ? 'large-value' : '' }}"><span>ƯU ĐÃI</span><strong>{{ $promotion->type === 'percent' ? $promotion->value.'%' : number_format($promotion->value,0,',','.') }}</strong><small>{{ $promotion->type === 'percent' ? 'giảm tổng đơn' : 'đồng / đơn' }}</small></div>
                     <div class="gifts-voucher-identity"><div class="gifts-voucher-title"><h4>{{ $promotion->name }}</h4><span class="gifts-status {{ $state }}">@include('admin.partials.icon',['name'=>$states[$state][1],'size'=>13]) {{ $states[$state][0] }}</span></div><code>{{ $promotion->code }}</code>@if($promotion->description)<p class="gifts-description">{{ $promotion->description }}</p>@endif
-                        <details class="gifts-details"><summary>Điều kiện & hình ảnh @include('admin.partials.icon',['name'=>'chevron-down','size'=>14])</summary><div>@if($promotion->description)<p>{{ $promotion->description }}</p>@endif<p>Chỉ tài khoản khách hàng có ít nhất <strong>{{ number_format($promotion->min_member_points,0,',','.') }} Stars</strong> dùng được voucher. Lượt giảm sau khi thanh toán thành công trên toàn hệ thống.</p>@if($image=$promotion->imageUrl())<a href="{{ $image }}" target="_blank" rel="noopener"><img src="{{ $image }}" alt="{{ $promotion->name }}" loading="lazy"></a>@else<span class="gifts-no-image">Chưa có ảnh riêng</span>@endif</div></details>
+                        <details class="gifts-details"><summary>Điều kiện & hình ảnh @include('admin.partials.icon',['name'=>'chevron-down','size'=>14])</summary><div>
+                            <dl class="gifts-condition-grid">
+                                <div><dt>Đơn tối thiểu</dt><dd>{{ number_format($promotion->minimum_order_amount ?? 0,0,',','.') }} đ</dd></div>
+                                <div><dt>Rạp áp dụng</dt><dd>{{ $promotion->cinema?->name ?? 'Tất cả rạp' }}</dd></div>
+                                <div><dt>Giảm tối đa</dt><dd>{{ $promotion->maximum_discount_amount === null ? 'Không giới hạn' : number_format($promotion->maximum_discount_amount,0,',','.').' đ' }}</dd></div>
+                                <div><dt>Ngân sách còn lại</dt><dd>{{ $promotion->budget_limit_amount === null ? 'Không giới hạn' : number_format(max(0,$promotion->budget_limit_amount-$promotion->budget_spent_amount),0,',','.').' đ' }}</dd></div>
+                                <div><dt>Cộng dồn ưu đãi hạng</dt><dd>{{ $promotion->stack_with_membership ? 'Có' : 'Không' }}</dd></div>
+                                <div><dt>Mức ưu tiên</dt><dd>{{ $promotion->priority }}</dd></div>
+                            </dl>
+                            <p>Thành viên cần ít nhất <strong>{{ number_format($promotion->min_member_points,0,',','.') }} Stars</strong>. Lượt dùng chỉ giảm sau khi thanh toán thành công.</p>
+                            @if($image=$promotion->imageUrl())<a href="{{ $image }}" target="_blank" rel="noopener"><img src="{{ $image }}" alt="{{ $promotion->name }}" loading="lazy"></a>@else<span class="gifts-no-image">Chưa có ảnh riêng</span>@endif
+                        </div></details>
                     </div>
                     <div class="gifts-voucher-meta"><div><span>Stars tối thiểu</span><strong>{{ number_format($promotion->min_member_points,0,',','.') }} Stars</strong></div><div><span>Thời gian áp dụng</span><time>{{ $promotion->start_date->format('d/m/Y') }} – {{ $promotion->end_date->format('d/m/Y') }}</time>@if($endingSoon)<small class="gifts-alert">Sắp hết hạn</small>@endif</div><div><span>Lượt còn lại toàn hệ thống</span><strong class="{{ $state === 'exhausted' ? 'gifts-alert' : '' }}">{{ $promotion->usage_limit === null ? 'Không giới hạn' : number_format($promotion->usage_limit) . ' lượt' }}</strong></div></div>
-                    <div class="gifts-voucher-actions"><a class="gifts-button" href="{{ route('admin.gifts.edit',$promotion) }}" aria-label="Chỉnh sửa {{ $promotion->name }}">@include('admin.partials.icon',['name'=>'pencil','size'=>16]) Chỉnh sửa</a><form method="POST" action="{{ route('admin.gifts.destroy',$promotion) }}" data-confirm="Xóa quà tặng {{ $promotion->name }}?">@csrf @method('DELETE')<button class="gifts-button delete" type="submit" aria-label="Xóa {{ $promotion->name }}">@include('admin.partials.icon',['name'=>'trash-2','size'=>16]) Xóa</button></form></div>
+                    @php $hasUsageHistory = $promotion->invoices_count > 0 || $promotion->budget_spent_amount > 0; @endphp
+                    <div class="gifts-voucher-actions"><a class="gifts-button" href="{{ route('admin.gifts.edit',$promotion) }}" aria-label="Chỉnh sửa {{ $promotion->name }}">@include('admin.partials.icon',['name'=>'pencil','size'=>16]) Chỉnh sửa</a>
+                        @if(!$hasUsageHistory || $promotion->status !== 'expired')
+                            <form method="POST" action="{{ route('admin.gifts.destroy',$promotion) }}" data-confirm="{{ $hasUsageHistory ? 'Tắt quà tặng này? Lịch sử giao dịch sẽ được giữ lại.' : 'Xóa quà tặng '.$promotion->name.'?' }}">@csrf @method('DELETE')<button class="gifts-button delete" type="submit" aria-label="{{ $hasUsageHistory ? 'Tắt' : 'Xóa' }} {{ $promotion->name }}">@include('admin.partials.icon',['name'=>$hasUsageHistory ? 'circle-x' : 'trash-2','size'=>16]) {{ $hasUsageHistory ? 'Tắt' : 'Xóa' }}</button></form>
+                        @else
+                            <span class="gifts-history-note">Đã tắt · Giữ lịch sử</span>
+                        @endif
+                    </div>
                 </article>
                 @endforeach
             </div>

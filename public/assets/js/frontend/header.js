@@ -3,28 +3,22 @@
   if (!header || header.dataset.initialized) return;
   header.dataset.initialized = 'true';
   const user = header.querySelector('#userMenuToggle');
+  const userContainer = user?.closest('.user-info');
   const join = header.querySelector('#joinWrapper');
   const joinToggle = header.querySelector('#joinToggle');
   const setUserOpen = open => {
-    user?.classList.toggle('is-open', open);
+    userContainer?.classList.toggle('is-open', open);
     user?.setAttribute('aria-expanded', String(open));
   };
   const setJoinOpen = open => {
     join?.classList.toggle('is-open', open);
     joinToggle?.setAttribute('aria-expanded', String(open));
   };
-  user?.addEventListener('click', event => {
-    if (event.target.closest('.user-menu')) return;
-    setUserOpen(!user.classList.contains('is-open'));
+  user?.addEventListener('click', () => {
+    setUserOpen(!userContainer.classList.contains('is-open'));
   });
-  user?.addEventListener('keydown', event => {
-    if (event.target === user && ['Enter', ' '].includes(event.key)) {
-      event.preventDefault();
-      setUserOpen(!user.classList.contains('is-open'));
-    }
-  });
-  user?.addEventListener('focusout', event => {
-    if (!user.contains(event.relatedTarget)) setUserOpen(false);
+  userContainer?.addEventListener('focusout', event => {
+    if (!userContainer.contains(event.relatedTarget)) setUserOpen(false);
   });
   joinToggle?.addEventListener('click', event => {
     event.preventDefault();
@@ -68,12 +62,12 @@
     });
   });
   document.addEventListener('click', event => {
-    if (!user?.contains(event.target)) setUserOpen(false);
+    if (!userContainer?.contains(event.target)) setUserOpen(false);
     if (!join?.contains(event.target)) setJoinOpen(false);
   });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
-    if (user?.classList.contains('is-open')) {
+    if (userContainer?.classList.contains('is-open')) {
       setUserOpen(false);
       user.focus();
     }

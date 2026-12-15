@@ -4,17 +4,49 @@ namespace Tests\Feature;
 
 use App\Models\FooterSetting;
 use App\Models\HeaderSetting;
+use App\Models\Movie;
 use App\Models\Promotion;
 use App\Models\PromotionDisplaySetting;
 use App\Models\User;
 use App\Services\PromotionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class CustomerSiteManagementTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_home_loads_shared_auth_modal_styles(): void
+    {
+        $this->get(route('home'))->assertOk()->assertSee('assets/css/frontend/auth-modal.css', false);
+    }
+
+    public function test_home_renders_when_legacy_promotions_have_no_budget_columns(): void
+    {
+        Schema::table('promotions', fn ($table) => $table->dropColumn([
+            'budget_limit_amount', 'budget_spent_amount',
+        ]));
+
+        $this->assertFalse(Schema::hasColumn('promotions', 'budget_limit_amount'));
+        $this->assertStringNotContainsString('budget_limit_amount', Promotion::available()->toSql());
+        $this->get(route('home'))->assertOk()->assertSee('TD Cinema');
+    }
+
+    public function test_home_structured_movie_data_cannot_break_out_of_its_script_tag(): void
+    {
+        $title = 'Phim </script><script>alert(123)</script>';
+        Movie::create(['title' => $title, 'duration' => 90, 'status' => 'now_showing']);
+
+        $html = $this->get(route('home'))->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('</script><script>alert(123)</script>', $html);
+        preg_match_all('~<script type="application/ld\+json">\s*(.*?)\s*</script>~s', $html, $matches);
+        $this->assertCount(3, $matches[1]);
+        $movieSchema = json_decode($matches[1][2], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame($title, $movieSchema['name']);
+    }
 
     private function promo(array $data=[]): Promotion
     {

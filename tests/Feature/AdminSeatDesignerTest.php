@@ -32,7 +32,7 @@ class AdminSeatDesignerTest extends TestCase
     public function test_preview_matches_generated_layout_and_does_not_write_to_database(): void
     {
         $room = $this->room();
-        $this->actingAs(User::factory()->create(['role'=>'manager']));
+        $this->actingAs(User::factory()->create(['role'=>'manager', 'cinema_id'=>$room->cinema_id]));
         $preview = $this->getJson(route('admin.seats.preview',$this->config()))->assertOk()->assertJsonPath('total',27)->assertJsonPath('rows.A.0.code','A1')->assertJsonPath('rows.A.4.number',6)->assertJsonPath('rows.C.8.type','vip')->json();
         $this->assertSame(0,Seat::count());
         $this->assertEquals(0,$room->fresh()->total_seats);

@@ -7,6 +7,7 @@
     $money = fn ($value) => number_format((float)$value, abs((float)$value - round((float)$value)) > 0.001 ? 2 : 0, ',', '.').' ₫';
     $number = fn ($value) => number_format((float)$value, 0, ',', '.');
     $summary = $report['summary'];
+    $foodCinemaMap = $report['foodCinemas']->keyBy('id');
     $paymentMethodLabels = \App\Models\PaymentMethod::labels();
     $query = array_filter($filters, fn ($value) => $value !== null);
     $movieLabels = ['now_showing'=>'Đang chiếu','upcoming'=>'Sắp chiếu','inactive'=>'Đã lưu trữ'];
@@ -37,12 +38,18 @@
         </div>
     </form>
     <div class="report-period"><span>{{ \Carbon\Carbon::parse($filters['from'])->format('d/m/Y') }} — {{ \Carbon\Carbon::parse($filters['to'])->format('d/m/Y') }}</span><span>{{ $filters['movie_id'] ? $movieOptions->firstWhere('id',(int)$filters['movie_id'])?->title : 'Tất cả phim' }} · {{ $filters['cinema_id'] ? $cinemaOptions->firstWhere('id',(int)$filters['cinema_id'])?->name : 'Toàn hệ thống' }}</span></div>
+    @if($summary['unallocated_captures'] > 0)
+        <aside class="report-reconcile" role="status" aria-label="Chờ đối soát khoản thu">
+            <span><strong>Chờ đối soát khoản thu:</strong> {{ $number($summary['unallocated_captures']) }} giao dịch · {{ $money($summary['unallocated_received']) }} đã thu</span>
+            <span>Chưa tính vào doanh thu theo phim, rạp hoặc bắp nước cho đến khi có chứng từ phân bổ.</span>
+        </aside>
+    @endif
     <section class="report-metrics" aria-label="Chỉ số doanh thu">
         @foreach([
-            ['revenue','Doanh thu còn lại','Sau khi trừ tiền đã hoàn','orange',true],
-            ['received','Tổng tiền đã thu','Gồm khoản đã thanh toán và đã hoàn','blue',true],
-            ['refunded','Tiền đã hoàn',$number($summary['refunded_transactions']).' giao dịch hoàn tiền','red',true],
-            ['sold_tickets','Vé đã bán còn hiệu lực',$number($summary['used_tickets']).' vé đã check-in','green',false],
+            ['revenue','Doanh thu vé còn lại','Sau khi trừ tiền vé đã hoàn','orange',true],
+            ['received','Tổng tiền vé đã thu','Gồm khoản vé đã thanh toán và đã hoàn','blue',true],
+            ['refunded','Tiền vé đã hoàn',$number($summary['refunded_transactions']).' giao dịch hoàn vé','red',true],
+            ['sold_tickets','Vé đã bán đã thu',$number($summary['used_tickets']).' vé đã check-in','green',false],
         ] as [$key,$label,$hint,$tone,$currency])
             <article class="report-metric report-metric--{{ $tone }}"><span>{{ $label }}</span><strong>{{ $currency ? $money($summary[$key]) : $number($summary[$key]) }}</strong><small>{{ $hint }}</small></article>
         @endforeach
@@ -54,7 +61,7 @@
     </nav>
     @if($filters['tab'] === 'overview')
     <div class="report-overview-grid">
-        <section class="report-card report-trend"><div class="report-card-heading"><div><h3>Xu hướng doanh thu</h3><p>{{ $report['daily']->count() > 45 ? 'Tổng hợp theo tháng' : 'Các ngày có giao dịch' }}</p></div><span>{{ $money($summary['revenue']) }}</span></div>
+        <section class="report-card report-trend"><div class="report-card-heading"><div><h3>Xu hướng doanh thu vé</h3><p>{{ $report['daily']->count() > 45 ? 'Tổng hợp theo tháng' : 'Các ngày có giao dịch' }}</p></div><span>{{ $money($summary['revenue']) }}</span></div>
             @if($series->isEmpty())<div class="report-empty">Chưa có giao dịch trong khoảng thời gian này.</div>@else
             <div class="report-chart" role="list" aria-label="Doanh thu theo thời gian">
             @foreach($series as $row)
@@ -62,20 +69,31 @@
             @endforeach
             </div>@endif
         </section>
-        <section class="report-card"><div class="report-card-heading"><div><h3>Phương thức thanh toán</h3><p>Các giao dịch trong bộ lọc</p></div></div>
+        <section class="report-card"><div class="report-card-heading"><div><h3>Phương thức thanh toán vé</h3><p>Các giao dịch vé trong bộ lọc</p></div></div>
             <div class="report-methods">@forelse($report['methods'] as $method)<div><span><b>{{ $paymentMethodLabels[$method->method] ?? $method->method }}</b><small>{{ $number($method->transactions) }} giao dịch · {{ $number($method->failed_transactions) }} thất bại</small></span><strong>{{ $money($method->revenue) }}</strong></div>@empty<div class="report-empty">Chưa có dữ liệu thanh toán.</div>@endforelse</div>
+        </section>
+    </div>
+    <div class="report-overview-grid">
+        <section class="report-card"><div class="report-card-heading"><div><h3>Doanh thu bắp nước theo ngày</h3><p>Khoản hoàn ghi vào ngày thực chi</p></div><span>{{ $money($summary['food_revenue']) }}</span></div>
+            <div class="report-methods">@forelse($report['foodDaily'] as $day)<div><span><b>{{ \Carbon\Carbon::parse($day->date)->format('d/m/Y') }}</b><small>Đã thu {{ $money($day->received) }} · Đã hoàn {{ $money($day->refunded) }}</small></span><strong>{{ $money($day->revenue) }}</strong></div>@empty<div class="report-empty">Chưa có giao dịch bắp nước.</div>@endforelse</div>
+        </section>
+        <section class="report-card"><div class="report-card-heading"><div><h3>Bắp nước theo phương thức</h3><p>Đã thu trừ khoản hoàn có chứng từ</p></div></div>
+            <div class="report-methods">@forelse($report['foodMethods'] as $method)<div><span><b>{{ $paymentMethodLabels[$method->method] ?? $method->method }}</b><small>{{ $number($method->paid_transactions) }} khoản thu · {{ $number($method->refunded_transactions) }} khoản hoàn</small></span><strong>{{ $money($method->revenue) }}</strong></div>@empty<div class="report-empty">Chưa có giao dịch bắp nước.</div>@endforelse</div>
         </section>
     </div>
     <section class="report-card"><div class="report-card-heading"><div><h3>Vé & combo</h3><p>Vé theo ngày đặt; combo hoàn tất gắn với vé có thanh toán trong báo cáo.</p></div></div>
         <div class="report-operation-grid">
             <div><span>Vé tạo trong kỳ</span><strong>{{ $number($summary['booked_tickets']) }}</strong></div>
             <div><span>Vé đã hủy</span><strong>{{ $number($summary['cancelled_tickets']) }}</strong></div>
+            <div><span>Vé đã thanh toán nhưng không đến</span><strong>{{ $number($summary['no_show_tickets']) }}</strong></div>
             <div><span>Vé chờ thanh toán</span><strong>{{ $number($summary['pending_tickets']) }}</strong></div>
             <div><span>Giao dịch thất bại</span><strong>{{ $number($summary['failed_transactions']) }}</strong></div>
             <div><span>Đơn combo hoàn tất</span><strong>{{ $number($summary['combo_orders']) }}</strong></div>
-            <div><span>Giá trị combo trước giảm</span><strong>{{ $money($summary['combo_value']) }}</strong></div>
-            <div><span>Đơn bắp nước độc lập</span><strong>{{ $number($summary['food_orders']) }}</strong></div>
-            <div><span>Doanh thu bắp nước độc lập</span><strong>{{ $money($summary['food_revenue']) }}</strong></div>
+            <div><span>Giá trị ghi trên đơn combo</span><strong>{{ $money($summary['combo_value']) }}</strong></div>
+            <div><span>Giao dịch bắp nước đã thu</span><strong>{{ $number($summary['food_orders']) }}</strong></div>
+            <div><span>Tiền bắp nước đã thu</span><strong>{{ $money($summary['food_received']) }}</strong></div>
+            <div><span>Tiền bắp nước đã hoàn</span><strong>{{ $money($summary['food_refunded']) }}</strong></div>
+            <div><span>Doanh thu bắp nước</span><strong>{{ $money($summary['food_revenue']) }}</strong></div>
             <div><span>Tổng doanh thu vé và bắp nước</span><strong>{{ $money($summary['total_revenue']) }}</strong></div>
         </div>
     </section>
@@ -87,9 +105,9 @@
     @elseif(in_array($filters['tab'], ['movies','cinemas']))
     @php $isMovie = $filters['tab'] === 'movies'; $rows = $isMovie ? $movieRows : $cinemaRows; @endphp
     <section class="report-card"><div class="report-card-heading"><div><h3>{{ $isMovie ? 'Doanh thu của từng phim' : 'Doanh thu của từng rạp' }}</h3><p>{{ $number($rows->total()) }} {{ $isMovie ? 'phim, gồm cả phim đã lưu trữ' : 'rạp trong hệ thống' }}</p></div></div>
-        <div class="report-table-wrap" tabindex="0" role="region" aria-label="Bảng doanh thu"><table class="report-table"><thead><tr><th>{{ $isMovie ? 'Phim' : 'Rạp' }}</th><th>Vé đã bán</th><th>Check-in</th><th>Tổng thu</th><th>Hoàn tiền</th><th>Doanh thu còn lại</th><th>Chi tiết</th></tr></thead><tbody>
-        @forelse($rows as $row)<tr><td><strong>{{ $row[$isMovie ? 'title' : 'name'] }}</strong><small>{{ $isMovie ? ($movieLabels[$row['status']] ?? $row['status']) : $row['city'] }}</small></td><td>{{ $number($row['sold_tickets']) }}</td><td>{{ $number($row['used_tickets']) }}</td><td>{{ $money($row['received']) }}</td><td>{{ $money($row['refunded']) }}</td><td class="report-revenue">{{ $money($row['revenue']) }}</td><td>@if($row['id'])<a class="report-detail-link" href="{{ route('admin.reports.index', array_merge($query,[$isMovie ? 'movie_id' : 'cinema_id'=>$row['id'],'tab'=>'overview'])) }}">Xem @include('admin.partials.icon',['name'=>'arrow-right','size'=>16])</a>@endif</td></tr>@empty<tr><td colspan="7" class="report-empty">Không có dữ liệu phù hợp.</td></tr>@endforelse
-        </tbody><tfoot><tr><th>Tổng trong bộ lọc</th><td>{{ $number($summary['sold_tickets']) }}</td><td>{{ $number($summary['used_tickets']) }}</td><td>{{ $money($summary['received']) }}</td><td>{{ $money($summary['refunded']) }}</td><td>{{ $money($summary['revenue']) }}</td><td></td></tr></tfoot></table></div>
+        <div class="report-table-wrap" tabindex="0" role="region" aria-label="Bảng doanh thu"><table class="report-table"><thead><tr><th>{{ $isMovie ? 'Phim' : 'Rạp' }}</th><th>Vé đã bán</th><th>Check-in</th><th>Tổng thu vé</th><th>Hoàn tiền vé</th><th>Doanh thu vé</th>@unless($isMovie)<th>Doanh thu bắp nước</th><th>Tổng vé + bắp nước</th>@endunless<th>Chi tiết</th></tr></thead><tbody>
+        @forelse($rows as $row)<tr><td><strong>{{ $row[$isMovie ? 'title' : 'name'] }}</strong><small>{{ $isMovie ? ($movieLabels[$row['status']] ?? $row['status']) : $row['city'] }}</small></td><td>{{ $number($row['sold_tickets']) }}</td><td>{{ $number($row['used_tickets']) }}</td><td>{{ $money($row['received']) }}</td><td>{{ $money($row['refunded']) }}</td><td class="report-revenue">{{ $money($row['revenue']) }}</td>@unless($isMovie)<td>{{ $money($foodCinemaMap[$row['id']]->revenue ?? 0) }}</td><td class="report-revenue">{{ $money((float)$row['revenue'] + (float)($foodCinemaMap[$row['id']]->revenue ?? 0)) }}</td>@endunless<td>@if($row['id'])<a class="report-detail-link" href="{{ route('admin.reports.index', array_merge($query,[$isMovie ? 'movie_id' : 'cinema_id'=>$row['id'],'tab'=>'overview'])) }}">Xem @include('admin.partials.icon',['name'=>'arrow-right','size'=>16])</a>@endif</td></tr>@empty<tr><td colspan="{{ $isMovie ? 7 : 9 }}" class="report-empty">Không có dữ liệu phù hợp.</td></tr>@endforelse
+        </tbody><tfoot><tr><th>Tổng trong bộ lọc</th><td>{{ $number($summary['sold_tickets']) }}</td><td>{{ $number($summary['used_tickets']) }}</td><td>{{ $money($summary['received']) }}</td><td>{{ $money($summary['refunded']) }}</td><td>{{ $money($summary['revenue']) }}</td>@unless($isMovie)<td>{{ $money($summary['food_revenue']) }}</td><td>{{ $money($summary['total_revenue']) }}</td>@endunless<td></td></tr></tfoot></table></div>
         <div class="report-pagination">{{ $rows->links() }}</div>
     </section>
     @if($filters['movie_id'] || $filters['cinema_id'])

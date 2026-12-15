@@ -10,6 +10,7 @@ class Payment extends Model
     use HasFactory;
 
     protected $fillable = [
+        'order_id',
         'ticket_id',
         'food_order_id',
         'amount',
@@ -27,9 +28,24 @@ class Payment extends Model
         return $this->belongsTo(Ticket::class);
     }
 
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
+    }
+
     public function foodOrder()
     {
         return $this->belongsTo(FoodOrder::class);
+    }
+
+    public function refundRequests()
+    {
+        return $this->hasMany(RefundRequest::class);
+    }
+
+    public function allocations()
+    {
+        return $this->hasMany(PaymentAllocation::class);
     }
 }
 

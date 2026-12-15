@@ -7,6 +7,7 @@ use App\Models\Cinema;
 use App\Models\Seat;
 use App\Models\Room;
 use App\Models\Showtime;
+use App\Support\AssignedCinema;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\DatabaseStore;
 use Illuminate\Support\Facades\DB;
@@ -20,13 +21,16 @@ class SeatController extends Controller
 {
     public function index(Request $request)
     {
-        $cinemas = Cinema::orderBy('name')->get();
+        $assignedCinemaId = $this->assignedCinemaId();
+        $cinemas = Cinema::when($assignedCinemaId, fn ($query) => $query->whereKey($assignedCinemaId))
+            ->orderBy('name')->get();
 
         // Ưu tiên lấy cinema_id từ query; nếu không có/hỏng thì lấy rạp đầu tiên có phòng
         $defaultCinemaId = $request->query('cinema_id');
         if (! $defaultCinemaId || ! $cinemas->contains('id', (int) $defaultCinemaId)) {
             $defaultCinemaId = optional(
-                Cinema::whereHas('rooms')->orderBy('name')->first()
+                Cinema::when($assignedCinemaId, fn ($query) => $query->whereKey($assignedCinemaId))
+                    ->whereHas('rooms')->orderBy('name')->first()
                 ?? $cinemas->first()
             )->id;
         }
@@ -71,7 +75,8 @@ class SeatController extends Controller
             $seatStats['diff']       = $seatStats['total'] - $seatStats['room_total'];
         }
 
-        $allRooms = Room::with('cinema')->orderBy('cinema_id')->orderBy('id')->get();
+        $allRooms = Room::with('cinema')->when($assignedCinemaId, fn ($query) => $query->where('cinema_id', $assignedCinemaId))
+            ->orderBy('cinema_id')->orderBy('id')->get();
         $seatPricing = collect(['normal' => 'Thường', 'vip' => 'VIP', 'sweetbox' => 'Đôi'])->map(function ($label, $type) use ($seatRows) {
             $seats = $seatRows->flatten(1)->where('seat_type', $type);
             $fees = $seats->pluck('extra_price')->map(fn ($fee) => (float) $fee)->unique();
@@ -86,8 +91,11 @@ class SeatController extends Controller
 
     public function create(Request $request)
     {
-        $cinemas = Cinema::orderBy('name')->get(['id', 'name']);
-        $rooms = Room::orderBy('cinema_id')->orderBy('id')->get();
+        $assignedCinemaId = $this->assignedCinemaId();
+        $cinemas = Cinema::when($assignedCinemaId, fn ($query) => $query->whereKey($assignedCinemaId))
+            ->orderBy('name')->get(['id', 'name']);
+        $rooms = Room::when($assignedCinemaId, fn ($query) => $query->where('cinema_id', $assignedCinemaId))
+            ->orderBy('cinema_id')->orderBy('id')->get();
         $selectedRoom = $rooms->firstWhere('id', filter_var($request->old('room_id', $request->query('room_id')), FILTER_VALIDATE_INT));
         $cinemaId = $request->old('cinema_id', $request->query('cinema_id', $selectedRoom?->cinema_id));
         $selectedCinemaId = $cinemas->firstWhere('id', filter_var($cinemaId, FILTER_VALIDATE_INT))?->id;
@@ -111,12 +119,16 @@ class SeatController extends Controller
 
     public function edit(Seat $seat)
     {
-        $rooms = Room::orderBy('cinema_id')->orderBy('id')->get();
+        $this->authorizeSeat($seat);
+        $assignedCinemaId = $this->assignedCinemaId();
+        $rooms = Room::when($assignedCinemaId, fn ($query) => $query->where('cinema_id', $assignedCinemaId))
+            ->orderBy('cinema_id')->orderBy('id')->get();
         return view('admin.seats.edit', compact('seat', 'rooms'));
     }
 
     public function update(Request $request, Seat $seat)
     {
+        $this->authorizeSeat($seat);
         $data = $this->validatedData($request, $seat->id);
         $seat->update($data);
         return redirect()->route('admin.seats.index')->with('success', 'Đã cập nhật ghế.');
@@ -124,6 +136,11 @@ class SeatController extends Controller
 
     public function destroy(Seat $seat)
     {
+        $this->authorizeSeat($seat);
+        if ($seat->tickets()->exists()) {
+            $seat->update(['status' => 0]);
+            return redirect()->route('admin.seats.index')->with('warning', 'Ghế đã có vé trong lịch sử; đã vô hiệu hóa thay vì xóa.');
+        }
         $seat->delete();
         return redirect()->route('admin.seats.index')->with('success', 'Đã xóa ghế.');
     }
@@ -140,6 +157,7 @@ class SeatController extends Controller
         ]);
 
         $ids = $request->seat_ids;
+        $this->authorizeSeatIds($ids);
         $action = $request->action;
 
         $seats = Seat::withCount('tickets')->whereIn('id', $ids)->get();
@@ -183,6 +201,7 @@ class SeatController extends Controller
      */
     public function map(Room $room)
     {
+        $this->authorizeRoom($room);
         return redirect()->route('admin.seats.index', ['cinema_id' => $room->cinema_id, 'room_id' => $room->id]);
     }
 
@@ -234,6 +253,7 @@ class SeatController extends Controller
      */
     public function roomsByCinema(Cinema $cinema)
     {
+        abort_if($this->assignedCinemaId() && (int) $cinema->id !== $this->assignedCinemaId(), 403);
         return Room::where('cinema_id', $cinema->id)
             ->orderBy('id')
             ->get(['id', 'name', 'cinema_id']);
@@ -244,6 +264,7 @@ class SeatController extends Controller
      */
     public function data(Room $room)
     {
+        $this->authorizeRoom($room);
         $seats = Seat::where('room_id', $room->id)
             ->orderBy('seat_row')
             ->orderBy('seat_number')
@@ -286,6 +307,8 @@ class SeatController extends Controller
             'seats.*.extra_price' => ['nullable', 'integer', 'min:0', 'max:999999'],
         ]);
 
+        $this->authorizeSeatIds(collect($data['seats'])->pluck('id')->all());
+
         DB::transaction(function () use ($data) {
             $ids = collect($data['seats'])->pluck('id');
             $roomIds = Seat::whereIn('id', $ids)->pluck('room_id')->unique();
@@ -322,6 +345,7 @@ class SeatController extends Controller
      */
     public function bulkAdd(Request $request, Room $room)
     {
+        $this->authorizeRoom($room);
         $data = $request->validate([
             'rows'               => ['required', 'array', 'min:1'],
             'rows.*.row_label'   => ['required', 'string', 'max:5'],
@@ -367,6 +391,8 @@ class SeatController extends Controller
             'seat_ids.*' => ['required', 'exists:seats,id'],
         ]);
 
+        $this->authorizeSeatIds($data['seat_ids']);
+
         DB::transaction(function () use ($data) {
             $seats = Seat::withCount('tickets')->whereIn('id', $data['seat_ids'])->get();
             $roomsToSync = collect();
@@ -397,6 +423,7 @@ class SeatController extends Controller
      */
     public function generateLayout(Request $request, Room $room)
     {
+        $this->authorizeRoom($room);
         $data = $this->layoutData($request);
 
         $aisles = collect(explode(',', (string) ($data['aisles'] ?? '')))
@@ -446,8 +473,11 @@ class SeatController extends Controller
      */
     public function copyLayout(Request $request, Room $room)
     {
+        $this->authorizeRoom($room);
+        $assignedCinemaId = $this->assignedCinemaId();
         $data = $request->validate([
-            'source_room_id' => ['required', 'different:room', 'exists:rooms,id'],
+            'source_room_id' => ['required', 'different:room', Rule::exists('rooms', 'id')
+                ->when($assignedCinemaId, fn ($rule) => $rule->where('cinema_id', $assignedCinemaId))],
         ]);
 
         if ((int) $data['source_room_id'] === (int) $room->id) {
@@ -486,12 +516,14 @@ class SeatController extends Controller
      */
     public function syncTotal(Room $room)
     {
+        $this->authorizeRoom($room);
         $this->syncRoomTotalSeats($room);
         return back()->with('success', 'Đã đồng bộ tổng ghế cho phòng ' . $room->name);
     }
 
     public function updateTypePrices(Request $request, Room $room)
     {
+        $this->authorizeRoom($room);
         $data = $request->validate([
             'scope' => ['required', Rule::in(['room', 'cinema', 'all'])],
             'fees' => ['required', 'array:normal,vip,sweetbox'],
@@ -504,6 +536,7 @@ class SeatController extends Controller
             'fees.*.min' => 'Phụ thu không được nhỏ hơn 0 đồng.',
             'fees.*.max' => 'Phụ thu không được vượt quá 999.999 đồng.',
         ]);
+        abort_if($this->assignedCinemaId() && $data['scope'] === 'all', 403);
 
         $result = DB::transaction(function () use ($room, $data) {
             $rooms = Room::with('cinema')->whereHas('seats')
@@ -539,6 +572,8 @@ class SeatController extends Controller
 
     public function applyLayoutToAll(Request $request, Room $room)
     {
+        $this->authorizeRoom($room);
+        abort_if($this->assignedCinemaId() !== null, 403, 'Chỉ super admin được áp dụng sơ đồ toàn hệ thống.');
         $request->validate(['confirm_apply_all' => ['required', 'accepted']]);
 
         $result = DB::transaction(function () use ($room) {
@@ -692,10 +727,39 @@ class SeatController extends Controller
         return $letters;
     }
 
+    private function assignedCinemaId(): ?int
+    {
+        return AssignedCinema::id(auth()->user());
+    }
+
+    private function authorizeRoom(Room $room): void
+    {
+        $cinemaId = $this->assignedCinemaId();
+        abort_if($cinemaId && (int) $room->cinema_id !== $cinemaId, 403);
+    }
+
+    private function authorizeSeat(Seat $seat): void
+    {
+        $this->authorizeRoom($seat->room);
+    }
+
+    private function authorizeSeatIds(array $ids): void
+    {
+        $cinemaId = $this->assignedCinemaId();
+        if ($cinemaId === null) {
+            return;
+        }
+
+        abort_if(Seat::whereIn('id', $ids)->whereHas('room', fn ($query) => $query->where('cinema_id', '!=', $cinemaId))
+            ->exists(), 403, 'Không được thao tác ghế của rạp khác.');
+    }
+
     private function validatedData(Request $request, $ignoreId = null): array
     {
+        $assignedCinemaId = $this->assignedCinemaId();
         $rules = [
-            'room_id'     => ['required', 'exists:rooms,id'],
+            'room_id'     => ['required', Rule::exists('rooms', 'id')
+                ->when($assignedCinemaId, fn ($rule) => $rule->where('cinema_id', $assignedCinemaId))],
             'seat_row'    => ['required', 'string', 'max:2'],
             'seat_number' => [
                 'required',
@@ -713,7 +777,8 @@ class SeatController extends Controller
         ];
 
         if ($ignoreId === null) {
-            $rules['cinema_id'] = ['required', 'integer', 'exists:cinemas,id'];
+            $rules['cinema_id'] = ['required', 'integer', Rule::exists('cinemas', 'id')
+                ->when($assignedCinemaId, fn ($rule) => $rule->where('id', $assignedCinemaId))];
             $rules['room_id'] = ['required', 'integer', Rule::exists('rooms', 'id')->where(
                 'cinema_id', filter_var($request->input('cinema_id'), FILTER_VALIDATE_INT) ?: 0
             )];

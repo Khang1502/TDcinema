@@ -20,6 +20,19 @@
 }
 .ticket-detail__wrap { overflow-wrap: anywhere; }
 .ticket-detail__subtle { color: var(--td-muted); }
+.ticket-detail__checkin-progress { color: #8ce6b4; font-size: 14px; }
+.ticket-detail__checkin-note { color: #b9c9da; font-size: 14px; line-height: 1.5; margin: 14px 0 !important; overflow-wrap: anywhere; }
+.ticket-detail__checkin-seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 14px 0; }
+.ticket-detail__checkin-seat { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid rgba(118, 183, 255, .28); border-radius: 12px; color: #f5f8fd; background: rgba(118, 183, 255, .07); cursor: pointer; }
+.ticket-detail__checkin-seat.is-inactive { opacity: .75; cursor: default; }
+.ticket-detail__checkin-seat input { width: 18px; height: 18px; flex: none; margin: 2px 0 0; accent-color: #36c987; }
+.ticket-detail__checkin-seat:has(input:checked) { border-color: #36c987; background: rgba(54, 201, 135, .14); }
+.ticket-detail__checkin-seat:has(input:focus-visible) { outline: 2px solid #76b7ff; outline-offset: 2px; }
+.ticket-detail__checkin-seat span { display: grid; gap: 4px; }
+.ticket-detail__checkin-seat strong { font-size: 16px; }
+.ticket-detail__checkin-seat small { color: #adbed2; font-size: 12px; line-height: 1.4; }
+.ticket-detail__checkin-submit { margin-top: 4px; }
+.ticket-detail__checkin-all { margin-top: 10px; }
 
 .ticket-detail__topbar {
     display: flex;
@@ -135,6 +148,15 @@
 .ticket-detail__button--primary:hover { border-color: #9af3bd; color: #052317; background: #8bf0b6; }
 .ticket-detail__button--danger { border-color: rgba(255, 111, 111, .3); color: #ffa9a9; background: rgba(255, 111, 111, .06); }
 .ticket-detail__button--danger:hover { border-color: rgba(255, 111, 111, .6); color: #fff; background: rgba(255, 111, 111, .14); }
+.ticket-detail__refund { margin: 0 0 22px; }
+.ticket-detail__refund p { color: #b9cde4; margin: 8px 0 14px; }
+.ticket-detail__refund .ticket-detail__refund-state { color: #fff; font-weight: 700; font-size: 16px; }
+.ticket-detail__refund form { display: grid; gap: 10px; max-width: 620px; }
+.ticket-detail__refund label { color: #dce9f8; font-weight: 600; }
+.ticket-detail__refund textarea, .ticket-detail__refund input[type="text"] { width: 100%; min-height: 44px; border: 1px solid #38516e; border-radius: 10px; padding: 12px 14px; color: #fff; background: #09172a; font: inherit; }
+.ticket-detail__refund textarea { resize: vertical; }
+.ticket-detail__refund textarea:focus-visible, .ticket-detail__refund input[type="text"]:focus-visible { outline: 2px solid #79b8ff; outline-offset: 2px; }
+.ticket-detail__refund button { justify-self: start; }
 .ticket-detail__errors {
     display: grid;
     gap: 4px;

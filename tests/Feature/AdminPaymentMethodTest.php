@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\{Cinema, Movie, Payment, PaymentMethod, Room, Seat, Showtime, Ticket, User};
+use App\Support\BankTransferQr;
+use App\Support\VietQrBankDirectory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -39,7 +41,7 @@ class AdminPaymentMethodTest extends TestCase
 
     public function test_default_catalog_and_admin_navigation_keep_online_and_counter_methods_separate(): void
     {
-        $this->assertDatabaseCount('payment_methods', 8);
+        $this->assertDatabaseCount('payment_methods', 9);
         $this->assertSame(['onepay','shopeepay','momo','zalopay','payoo','fundiin'], PaymentMethod::onlineCodes());
         $this->actingAs(User::factory()->create(['role'=>'admin']))->get(route('admin.payment-methods.index'))->assertOk()
             ->assertSee('Thanh toán trực tuyến')->assertSee('Thanh toán tại quầy')->assertSee('Chỉnh sửa MoMo')
@@ -83,7 +85,7 @@ class AdminPaymentMethodTest extends TestCase
                 'code'=>'momo', 'name'=>'Ví khác', 'sort_order'=>-1,
                 'logo'=>UploadedFile::fake()->create('notes.txt', 1, 'text/plain'),
             ])->assertUnprocessable()->assertJsonValidationErrors(['code','sort_order','logo']);
-        $this->assertDatabaseCount('payment_methods', 8);
+        $this->assertDatabaseCount('payment_methods', 9);
     }
 
     public function test_admin_edits_are_used_by_checkout_with_the_selected_display_order(): void
@@ -131,6 +133,54 @@ class AdminPaymentMethodTest extends TestCase
         $this->assertDatabaseCount('payments', 0);
     }
 
+    public function test_disabling_demo_payments_blocks_new_checkout_and_pending_signed_return(): void
+    {
+        $show = $this->booking();
+        $return = $this->post(route('booking.payment.process', $show),
+            ['payment_method' => 'onepay'])->assertRedirect()->headers->get('Location');
+
+        config()->set('payments.demo_enabled', false);
+        $this->get(route('booking.payment', $show))->assertOk()
+            ->assertViewHas('paymentMethods', fn ($rows) => $rows->isEmpty());
+        $this->postJson(route('booking.payment.process', $show),
+            ['payment_method' => 'onepay'])->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+        $this->get($return)->assertStatus(503);
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseCount('tickets', 0);
+    }
+
+    public function test_production_cannot_enable_demo_payments_even_with_config_override(): void
+    {
+        $show = $this->booking();
+        $return = $this->post(route('booking.payment.process', $show),
+            ['payment_method' => 'momo'])->assertRedirect()->headers->get('Location');
+
+        config()->set('payments.demo_enabled', true);
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
+        $this->app->instance('env', 'production');
+        $this->assertFalse(PaymentMethod::demoAvailable());
+        $this->assertSame([], PaymentMethod::onlineCodes());
+        $this->postJson(route('booking.payment.process', $show),
+            ['payment_method' => 'momo'])->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+        $this->get($return)->assertStatus(503);
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseCount('tickets', 0);
+    }
+
+    public function test_unknown_deployment_environment_cannot_issue_demo_tickets(): void
+    {
+        $show = $this->booking();
+        config()->set('payments.demo_enabled', true);
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
+        $this->app->instance('env', 'prod');
+
+        $this->assertSame([], PaymentMethod::onlineCodes());
+        $this->postJson(route('booking.payment.process', $show), ['payment_method' => 'momo'])
+            ->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseCount('tickets', 0);
+    }
+
     public function test_new_payments_keep_the_exact_selected_provider_and_started_payments_can_finish_after_disabling(): void
     {
         $this->method('vnpay')->update(['is_enabled'=>true]);
@@ -151,9 +201,145 @@ class AdminPaymentMethodTest extends TestCase
         $customer = auth()->user();
         $seat = Seat::where('room_id', $show->room_id)->first();
         $this->actingAs(User::factory()->create(['role'=>'admin']))
-            ->post(route('admin.tickets.store'), ['showtime_id'=>$show->id, 'seat_id'=>$seat->id, 'user_id'=>$customer->id])
+            ->post(route('admin.tickets.store'), ['showtime_id'=>$show->id, 'seat_id'=>$seat->id, 'user_id'=>$customer->id, 'cash_received'=>100000])
             ->assertRedirect()->assertSessionHas('error');
         $this->assertDatabaseCount('tickets', 0);
+    }
+
+    public function test_bank_transfer_requires_a_configured_receiving_account_before_it_can_be_enabled(): void
+    {
+        $method = $this->method('bank_transfer');
+        $this->assertFalse($method->is_enabled);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $this->get(route('admin.payment-methods.edit', $method))->assertOk()
+            ->assertSee('Mã BIN ngân hàng')->assertSee('Số tài khoản nhận tiền');
+
+        $this->put(route('admin.payment-methods.update', $method), $this->form($method, ['is_enabled' => true]))
+            ->assertSessionHasErrors(['bank_bin', 'bank_account', 'bank_account_name']);
+        $this->patch(route('admin.payment-methods.visibility', $method), ['is_enabled' => true])
+            ->assertSessionHasErrors('bank_account');
+
+        $this->put(route('admin.payment-methods.update', $method), $this->form($method, [
+            'is_enabled' => true, 'bank_bin' => '970415', 'bank_account' => '113366668888',
+            'bank_account_name' => 'TD CINEMA',
+        ]))->assertSessionHas('success');
+        $this->assertTrue($method->fresh()->transferReady());
+        $url = BankTransferQr::imageUrl($method->fresh(), 70000, '12345678-aaaa-bbbb-cccc-000000000000');
+        $this->assertStringContainsString('/970415-113366668888-compact2.svg?', $url);
+        parse_str(parse_url($url, PHP_URL_QUERY), $query);
+        $this->assertSame('70000', $query['amount']);
+        $this->assertSame('TD CINEMA', $query['accountName']);
+        $this->assertSame('TDCINEMA12345678AAAA', $query['addInfo']);
+    }
+
+    public function test_admin_can_change_counter_transfer_account_without_leaving_ticket_sale(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $cinema = Cinema::create(['name' => 'Rạp thu ngân cấu hình', 'address' => 'A', 'city' => 'HCM']);
+        $staff = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
+        $token = '12345678-aaaa-bbbb-cccc-000000000000';
+
+        $this->actingAs($admin)->get(route('admin.tickets.create'))->assertOk()
+            ->assertSee('Cấu hình chuyển khoản để sử dụng')
+            ->assertSee('data-counter-bank-settings', false);
+
+        $this->withHeaders(['Accept' => 'application/json'])->post(route('admin.payment-methods.counter-transfer.update'), [
+            '_method' => 'PUT',
+            'bank_bin' => '970415', 'bank_account' => '113366668888',
+            'bank_account_name' => 'TD CINEMA', 'is_enabled' => true, 'sale_token' => $token,
+        ])->assertOk()->assertJsonPath('enabled', true)
+            ->assertJsonPath('bank_account', '113366668888')
+            ->assertJsonPath('qr_template', BankTransferQr::imageUrl($this->method('bank_transfer')->fresh(), 1, $token));
+        $this->assertTrue($this->method('bank_transfer')->transferReady());
+
+        $this->putJson(route('admin.payment-methods.counter-transfer.update'), [
+            'bank_bin' => '970415', 'bank_account' => '123',
+            'bank_account_name' => 'TD CINEMA', 'is_enabled' => true, 'sale_token' => $token,
+        ])->assertUnprocessable()->assertJsonValidationErrors('bank_account');
+        $this->assertSame('113366668888', $this->method('bank_transfer')->bank_account);
+
+        $this->actingAs($staff)->get(route('admin.tickets.create'))->assertOk()
+            ->assertDontSee('data-counter-bank-settings', false);
+        $this->putJson(route('admin.payment-methods.counter-transfer.update'), [
+            'bank_bin' => '970415', 'bank_account' => '999999999999',
+            'bank_account_name' => 'OTHER', 'is_enabled' => true, 'sale_token' => $token,
+        ])->assertForbidden();
+        $this->assertSame('113366668888', $this->method('bank_transfer')->bank_account);
+    }
+
+    public function test_branch_manager_cannot_redirect_global_counter_transfer_account(): void
+    {
+        $method = $this->method('bank_transfer');
+        $method->update(['bank_bin' => '970415', 'bank_account' => '113366668888',
+            'bank_account_name' => 'TD CINEMA', 'is_enabled' => true]);
+        $cinema = Cinema::create(['name' => 'Rạp phân quyền chuyển khoản', 'address' => 'A', 'city' => 'HCM']);
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]);
+        $this->actingAs($manager);
+        $this->get(route('admin.tickets.create'))->assertOk()
+            ->assertDontSee('data-counter-bank-settings', false);
+        $this->get(route('admin.payment-methods.edit', $method))->assertForbidden();
+        $this->get(route('admin.payment-methods.index'))->assertOk()
+            ->assertDontSee('href="'.route('admin.payment-methods.edit', $method).'"', false);
+
+        $bankData = ['bank_bin' => '970415', 'bank_account' => '999999999999',
+            'bank_account_name' => 'OTHER', 'is_enabled' => true,
+            'sale_token' => '12345678-aaaa-bbbb-cccc-000000000000'];
+        $this->putJson(route('admin.payment-methods.counter-transfer.update'), $bankData)->assertForbidden();
+        $this->put(route('admin.payment-methods.update', $method), $this->form($method, $bankData))
+            ->assertForbidden();
+        $this->patch(route('admin.payment-methods.visibility', $method), ['is_enabled' => false])
+            ->assertForbidden();
+        $this->assertSame('113366668888', $method->fresh()->bank_account);
+        $this->assertTrue($method->fresh()->is_enabled);
+    }
+
+    public function test_unknown_bank_bin_cannot_enable_or_generate_counter_transfer_qr(): void
+    {
+        $method = $this->method('bank_transfer');
+        $method->update([
+            'bank_bin' => '123123', 'bank_account' => '123123',
+            'bank_account_name' => 'TD CINEMA', 'is_enabled' => true,
+        ]);
+        $this->assertFalse($method->fresh()->transferReady());
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $this->get(route('admin.tickets.create'))->assertOk()
+            ->assertSee('Mã ngân hàng chưa được VietQR hỗ trợ.')
+            ->assertSee('BIN 123123 không được hỗ trợ');
+        $this->get(route('admin.payment-methods.edit', $method))->assertOk()
+            ->assertSee('BIN 123123 không được VietQR hỗ trợ');
+        $this->putJson(route('admin.payment-methods.counter-transfer.update'), [
+            'bank_bin' => '123123', 'bank_account' => '123123',
+            'bank_account_name' => 'TD CINEMA', 'is_enabled' => true,
+            'sale_token' => '12345678-aaaa-bbbb-cccc-000000000000',
+        ])->assertUnprocessable()->assertJsonValidationErrors('bank_bin');
+        $this->put(route('admin.payment-methods.update', $method), $this->form($method, [
+            'bank_bin' => '123123', 'bank_account' => '123123',
+            'bank_account_name' => 'TD CINEMA', 'is_enabled' => true,
+        ]))->assertSessionHasErrors('bank_bin');
+    }
+
+    public function test_bank_without_vietqr_transfer_support_is_not_offered_for_counter_payment(): void
+    {
+        $this->assertFalse(VietQrBankDirectory::supports('458761'));
+
+        $method = $this->method('bank_transfer');
+        $method->update([
+            'bank_bin' => '458761', 'bank_account' => '113366668888',
+            'bank_account_name' => 'TD CINEMA', 'is_enabled' => true,
+        ]);
+        $this->assertFalse($method->fresh()->transferReady());
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $this->get(route('admin.tickets.create'))->assertOk()
+            ->assertSee('BIN 458761 không được hỗ trợ')
+            ->assertDontSee('HSBC · 458761')
+            ->assertSee('Cấu hình chuyển khoản để sử dụng');
+        $this->putJson(route('admin.payment-methods.counter-transfer.update'), [
+            'bank_bin' => '458761', 'bank_account' => '113366668888',
+            'bank_account_name' => 'TD CINEMA', 'is_enabled' => true,
+            'sale_token' => '12345678-aaaa-bbbb-cccc-000000000000',
+        ])->assertUnprocessable()->assertJsonValidationErrors('bank_bin');
     }
 
     public function test_names_are_shared_by_historical_payment_lists_reports_and_csv_even_when_disabled(): void

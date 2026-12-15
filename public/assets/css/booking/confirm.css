@@ -27,6 +27,11 @@
         .total { display: flex; justify-content: space-between; font-weight: 800; font-size: 16px; }
         .ticket-box { text-align: center; background: #f8fafc; border: 1px dashed #d1d5db; border-radius: 12px; padding: 18px; }
         .ticket-id { font-size: 18px; font-weight: 800; letter-spacing: 0.5px; margin: 6px 0; }
+        .food-pickup-qr { display: grid; justify-items: center; gap: 7px; margin-top: 18px; padding: 18px 12px; border: 1px solid #fcd34d; border-radius: 12px; background: #fffbeb; text-align: center; }
+        .food-pickup-qr__title { color: #92400e; font-size: 14px; font-weight: 800; }
+        .food-pickup-qr img { display: block; width: 176px; height: 176px; max-width: 100%; padding: 8px; border: 1px solid #e7e5e4; border-radius: 10px; background: #fff; object-fit: contain; }
+        .food-pickup-qr p { margin: 0; color: #78350f; font-size: 13px; line-height: 1.5; }
+        .food-pickup-qr span { color: #92400e; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
         .actions { display: grid; gap: 10px; margin-top: 12px; }
         .btn { padding: 12px 14px; border-radius: 10px; border: 1px solid transparent; cursor: pointer; font-weight: 700; text-decoration: none; display: block; text-align: center; }
         .btn-primary { background: var(--blue); color: #fff; }

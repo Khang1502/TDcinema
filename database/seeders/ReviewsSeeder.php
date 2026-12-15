@@ -11,8 +11,6 @@ class ReviewsSeeder extends Seeder
 {
     public function run(): void
     {
-        Review::truncate();
-
         $user  = User::where('email', 'customer@example.com')->first();
         $movie = Movie::first();
 
@@ -20,7 +18,7 @@ class ReviewsSeeder extends Seeder
             return;
         }
 
-        Review::create([
+        Review::firstOrCreate(['user_id' => $user->id, 'movie_id' => $movie->id], [
             'user_id'  => $user->id,
             'movie_id' => $movie->id,
             'rating'   => 5,

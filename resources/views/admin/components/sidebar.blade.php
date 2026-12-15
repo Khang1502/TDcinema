@@ -24,12 +24,14 @@
                 ['route' => 'admin.cinema-corner.index', 'pattern' => 'admin.cinema-corner.*', 'label' => 'Góc Điện Ảnh', 'icon' => 'newspaper', 'permission' => 'cinema-corner.manage'],
                 ['route' => 'admin.showtimes.index', 'pattern' => 'admin.showtimes.*', 'exclude' => 'admin.showtimes.schedule', 'label' => 'Suất chiếu', 'icon' => 'calendar-clock', 'permission' => 'showtimes.manage'],
                 ['route' => 'admin.showtimes.schedule', 'pattern' => 'admin.showtimes.schedule', 'label' => 'Lịch chiếu', 'icon' => 'calendar', 'permission' => 'showtimes.manage'],
+                ['route' => 'admin.ticket-pricing.index', 'pattern' => 'admin.ticket-pricing.*', 'label' => 'Bảng giá vé', 'icon' => 'tags', 'permission' => 'showtimes.manage'],
             ],
             'Vé & check-in' => [
                 ['route' => 'admin.tickets.index', 'pattern' => 'admin.tickets.*', 'label' => 'Quản lý vé', 'icon' => 'ticket', 'permission' => 'tickets.manage'],
                 ['route' => 'admin.food-orders.index', 'pattern' => 'admin.food-orders.*', 'label' => 'Quản lý bắp nước', 'icon' => 'bag', 'permission' => 'food-sales.manage'],
             ],
             'Vận hành' => [
+                ['route' => 'admin.cashier-shifts.index', 'pattern' => 'admin.cashier-shifts.*', 'label' => 'Ca thu ngân', 'icon' => 'wallet', 'permission' => 'tickets.manage'],
                 ['route' => 'admin.payments.index', 'pattern' => 'admin.payments.*', 'label' => 'Lịch sử thanh toán', 'icon' => 'wallet', 'permission' => 'payments.manage'],
                 ['route' => 'admin.payment-methods.index', 'pattern' => 'admin.payment-methods.*', 'label' => 'Phương thức thanh toán', 'icon' => 'settings', 'permission' => 'payment-methods.manage'],
                 ['route' => 'admin.cinemas.index', 'pattern' => 'admin.cinemas.*', 'label' => 'Hệ thống rạp', 'icon' => 'building', 'permission' => 'cinemas.manage'],

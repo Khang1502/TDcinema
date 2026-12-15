@@ -7,9 +7,15 @@ use App\Models\Cinema;
 use App\Models\Banner;
 use App\Models\Room;
 use App\Models\Seat;
+use App\Models\Order;
+use App\Models\CashierShift;
+use App\Models\User;
+use App\Services\RoomSeatSyncService;
 use App\Support\CinemaRegions;
+use App\Support\AssignedCinema;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -18,7 +24,9 @@ class CinemaController extends Controller
 {
     public function index(Request $request)
     {
-        $directory = Cinema::orderBy('name')->get(['id', 'name', 'city', 'region', 'status']);
+        $assignedCinemaId = AssignedCinema::id($request->user());
+        $directory = Cinema::when($assignedCinemaId, fn ($query) => $query->whereKey($assignedCinemaId))
+            ->orderBy('name')->get(['id', 'name', 'city', 'region', 'status']);
         $regions = CinemaRegions::groups($directory);
         $cinemaCount = $directory->count();
         $selectedRegion = array_key_exists($request->string('region')->toString(), CinemaRegions::LABELS)
@@ -33,6 +41,7 @@ class CinemaController extends Controller
             'view'=>$request->query('view') === 'list' ? 'list' : 'grid',
         ];
         $cinemas = Cinema::withCount('rooms')
+            ->when($assignedCinemaId, fn ($query) => $query->whereKey($assignedCinemaId))
             ->when($filters['region'] !== '', fn ($query) => $query->whereIn('id', $regions[$selectedRegion]['cinemas']->pluck('id')))
             ->when($filters['city'] !== '', fn ($query) => $query->where('city', $filters['city']))
             ->when($filters['status'] !== '', fn ($query) => $query->where('status', $filters['status']))
@@ -45,12 +54,13 @@ class CinemaController extends Controller
             ->paginate(10)->withQueryString();
 
         $counts = ['active'=>$directory->where('status','active')->count(),'maintenance'=>$directory->where('status','maintenance')->count(),
-            'inactive'=>$directory->where('status','inactive')->count(),'rooms'=>Room::count()];
+            'inactive'=>$directory->where('status','inactive')->count(),'rooms'=>Room::when($assignedCinemaId, fn ($query) => $query->where('cinema_id', $assignedCinemaId))->count()];
         return view('admin.cinemas.index', compact('cinemas','regions','cities','filters','cinemaCount','counts'));
     }
 
     public function create()
     {
+        abort_if(AssignedCinema::id(auth()->user()) !== null, 403);
         $regionOptions = CinemaRegions::LABELS;
         $citySuggestions = CinemaRegions::citySuggestions(Cinema::get(['city']));
 
@@ -59,6 +69,7 @@ class CinemaController extends Controller
 
     public function store(Request $request)
     {
+        abort_if(AssignedCinema::id($request->user()) !== null, 403);
         $data = $this->validatedData($request);
         $path = $this->uploadedImage($request);
         try {
@@ -76,15 +87,17 @@ class CinemaController extends Controller
 
     public function edit(Cinema $cinema)
     {
+        $this->authorizeCinema($cinema);
         $cinema->loadCount('rooms')->load(['rooms' => fn ($query) => $query->orderBy('id')]);
         $regionOptions = CinemaRegions::LABELS;
-        $citySuggestions = CinemaRegions::citySuggestions(Cinema::get(['city']));
+        $citySuggestions = CinemaRegions::citySuggestions(Cinema::whereKey($cinema->id)->get(['city']));
 
         return view('admin.cinemas.edit', compact('cinema', 'regionOptions', 'citySuggestions'));
     }
 
     public function update(Request $request, Cinema $cinema)
     {
+        $this->authorizeCinema($cinema);
         $data = $this->validatedData($request, $cinema->id);
         $oldPath = $cinema->image_path;
         $newPath = $request->hasFile('image') ? $this->uploadedImage($request) : null;
@@ -102,7 +115,11 @@ class CinemaController extends Controller
 
     public function destroy(Cinema $cinema)
     {
-        $hasShowtimes = $cinema->rooms()->whereHas('showtimes')->exists();
+        $this->authorizeCinema($cinema);
+        $hasShowtimes = $cinema->rooms()->whereHas('showtimes')->exists()
+            || Order::where('cinema_id', $cinema->id)->exists()
+            || CashierShift::where('cinema_id', $cinema->id)->exists()
+            || User::where('cinema_id', $cinema->id)->exists();
 
         if ($hasShowtimes) {
             $cinema->update(['status' => 'inactive']);
@@ -110,7 +127,13 @@ class CinemaController extends Controller
         }
 
         $path = $cinema->image_path;
-        $cinema->delete();
+        DB::transaction(function () use ($cinema) {
+            foreach ($cinema->rooms()->lockForUpdate()->get() as $room) {
+                Seat::where('room_id', $room->id)->delete();
+                $room->delete();
+            }
+            $cinema->delete();
+        });
         $this->deleteOwnedImage($path);
 
         return redirect()->route('admin.cinemas.index')->with('success', 'Đã xoá rạp.');
@@ -165,10 +188,11 @@ class CinemaController extends Controller
     // Phòng chiếu: thêm nhanh trong trang rạp
     public function storeRoom(Request $request, Cinema $cinema)
     {
+        $this->authorizeCinema($cinema);
         $data = $request->validate([
             'name'        => ['required', 'string', 'max:255'],
             'type'        => ['required', 'in:2D,3D,IMAX,VIP'],
-            'total_seats' => ['nullable', 'integer', 'min:0'],
+            'total_seats' => ['nullable', 'integer', 'min:0', 'max:260'],
             'status'      => ['nullable', 'in:active,inactive,maintenance'],
         ]);
 
@@ -181,6 +205,7 @@ class CinemaController extends Controller
 
     public function destroyRoom(Cinema $cinema, Room $room)
     {
+        $this->authorizeCinema($cinema);
         if ($room->cinema_id !== $cinema->id) {
             abort(404);
         }
@@ -188,12 +213,17 @@ class CinemaController extends Controller
             $room->update(['status' => 'inactive']);
             return redirect()->route('admin.cinemas.edit', $cinema)->with('warning', 'Phòng đã có suất chiếu, hệ thống chỉ vô hiệu hoá phòng.');
         }
-        $room->delete();
+        DB::transaction(function () use ($room) {
+            Room::whereKey($room->id)->lockForUpdate()->firstOrFail();
+            Seat::where('room_id', $room->id)->delete();
+            $room->delete();
+        });
         return redirect()->route('admin.cinemas.edit', $cinema)->with('success', 'Đã xoá phòng chiếu.');
     }
 
     public function updateRoom(Request $request, Cinema $cinema, Room $room)
     {
+        $this->authorizeCinema($cinema);
         if ($room->cinema_id !== $cinema->id) {
             abort(404);
         }
@@ -201,54 +231,32 @@ class CinemaController extends Controller
         $data = $request->validate([
             'name'        => ['required', 'string', 'max:255'],
             'type'        => ['required', 'in:2D,3D,IMAX,VIP'],
-            'total_seats' => ['nullable', 'integer', 'min:0'],
+            'total_seats' => ['nullable', 'integer', 'min:0', 'max:260'],
             'status'      => ['nullable', 'in:active,inactive,maintenance'],
         ]);
         if (empty($data['status'])) {
             $data['status'] = 'active';
         }
 
-        $room->update($data);
-        $this->generateSeats($room);
+        DB::transaction(function () use ($room, $data) {
+            $previousCapacity = (int) $room->total_seats;
+            $room->update($data);
+            app(RoomSeatSyncService::class)->sync($room, $previousCapacity);
+        });
 
         return redirect()->route('admin.cinemas.edit', [$cinema, 'edit_room' => null])->with('success', 'Đã cập nhật phòng chiếu.');
     }
 
-    /**
-     * Sinh ghế dựa trên total_seats của phòng (xoá cũ, tạo mới).
-     */
+    /** Đồng bộ số ghế mà không thay ID của ghế cũ. */
     private function generateSeats(Room $room): void
     {
-        if (empty($room->total_seats) || $room->total_seats <= 0) {
-            return;
-        }
+        app(RoomSeatSyncService::class)->sync($room);
+    }
 
-        Seat::where('room_id', $room->id)->delete();
-
-        $letters = range('A', 'Z');
-        $perRow  = 10;
-        $now     = now();
-        $payload = [];
-
-        for ($i = 0; $i < $room->total_seats; $i++) {
-            $rowIndex = intdiv($i, $perRow) % count($letters);
-            $row      = $letters[$rowIndex];
-            $number   = ($i % $perRow) + 1;
-
-            $payload[] = [
-                'room_id'     => $room->id,
-                'seat_row'    => $row,
-                'seat_number' => $number,
-                'seat_type'   => 'normal',
-                'extra_price' => 0,
-                'status'      => 1,
-                'created_at'  => $now,
-                'updated_at'  => $now,
-            ];
-        }
-
-        foreach (array_chunk($payload, 500) as $chunk) {
-            Seat::insert($chunk);
-        }
+    private function authorizeCinema(Cinema $cinema): void
+    {
+        $assignedCinemaId = AssignedCinema::id(auth()->user());
+        abort_if($assignedCinemaId && (int) $cinema->id !== $assignedCinemaId, 403,
+            'Không được thao tác rạp khác.');
     }
 }

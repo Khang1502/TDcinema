@@ -7,7 +7,7 @@
     @include('shared.page-assets')
         <meta name="csrf-token" content="{{ csrf_token() }}">
 
-        <title>{{ config('app.name', 'Laravel') }}</title>
+        <title>{{ $pageTitle === 'TD Cinema' ? $pageTitle : $pageTitle.' | TD Cinema' }}</title>
 
         <!-- Scripts -->
         @vite(['resources/css/app.css', 'resources/js/app.js'])

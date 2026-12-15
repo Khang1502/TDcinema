@@ -35,7 +35,7 @@ class MovieArchiveService
         if ($financial) $payments->selectRaw("SUM(CASE WHEN payments.status = 'paid' THEN payments.amount ELSE 0 END) as revenue, SUM(CASE WHEN payments.status = 'refunded' THEN payments.amount ELSE 0 END) as refunded");
         $query = DB::table('tickets')->join('showtimes', 'showtimes.id', '=', 'tickets.showtime_id')->whereIn('showtimes.movie_id', $ids)
             ->leftJoinSub($payments, 'payment_totals', 'payment_totals.ticket_id', '=', 'tickets.id')
-            ->selectRaw("COUNT(*) as tickets_count, SUM(CASE WHEN tickets.status IN ('confirmed', 'used') AND payment_totals.is_paid = 1 THEN 1 ELSE 0 END) as sold_count, SUM(CASE WHEN tickets.status = 'used' AND payment_totals.is_paid = 1 THEN 1 ELSE 0 END) as used_count, SUM(CASE WHEN tickets.status = 'cancelled' THEN 1 ELSE 0 END) as cancelled_count");
+            ->selectRaw("COUNT(*) as tickets_count, SUM(CASE WHEN tickets.status IN ('confirmed', 'used', 'no_show') AND payment_totals.is_paid = 1 THEN 1 ELSE 0 END) as sold_count, SUM(CASE WHEN tickets.status = 'used' AND payment_totals.is_paid = 1 THEN 1 ELSE 0 END) as used_count, SUM(CASE WHEN tickets.status = 'cancelled' THEN 1 ELSE 0 END) as cancelled_count");
         if ($financial) $query->selectRaw('COALESCE(SUM(payment_totals.revenue), 0) as revenue, COALESCE(SUM(payment_totals.refunded), 0) as refunded');
         return $query;
     }

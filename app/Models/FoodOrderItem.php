@@ -15,16 +15,29 @@ class FoodOrderItem extends Model
         'fulfilled_quantity',
         'fulfilled_at',
         'price',
+        'product_name',
+        'components_snapshot',
+        'recipe_snapshot',
+        'unit_cost_price',
     ];
 
     protected function casts(): array
     {
-        return ['fulfilled_quantity' => 'integer', 'fulfilled_at' => 'datetime'];
+        return ['fulfilled_quantity' => 'integer', 'fulfilled_at' => 'datetime', 'components_snapshot' => 'array', 'recipe_snapshot' => 'array', 'unit_cost_price' => 'decimal:2'];
     }
 
     public function remainingQuantity(): int
     {
         return max(0, (int) $this->quantity - (int) $this->fulfilled_quantity);
+    }
+
+    public function displayName(): string
+    {
+        if ($this->product_name) return $this->product_name;
+
+        return $this->foodItem?->name
+            ? $this->foodItem->name.' · tên menu hiện tại của đơn cũ'
+            : 'Sản phẩm cũ không còn tên';
     }
 
     public function order()

@@ -15,6 +15,11 @@ class User extends Authenticatable
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasFactory, Notifiable, SoftDeletes;
 
+    protected $attributes = [
+        'status' => 'active',
+        'is_active' => true,
+    ];
+
     /**
      * The attributes that are mass assignable.
      *
@@ -58,6 +63,8 @@ class User extends Authenticatable
             'birthday' => 'date',
             'admin_permissions' => 'array',
             'points' => 'integer',
+            'tier_points' => 'integer',
+            'points_debt' => 'integer',
             'total_spent' => 'decimal:2',
         ];
     }
@@ -78,7 +85,12 @@ class User extends Authenticatable
 
     public function getMemberTierAttribute(): ?MembershipLevel
     {
-        return app(\App\Services\MembershipService::class)->levelFor((int) $this->points);
+        return app(\App\Services\MembershipService::class)->levelFor($this->tierScore());
+    }
+
+    public function tierScore(): int
+    {
+        return max(0, (int) ($this->tier_points ?? $this->points));
     }
 
     public function cinema()

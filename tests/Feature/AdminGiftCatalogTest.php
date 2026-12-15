@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{MembershipLevel, Promotion, User};
+use App\Models\{Cinema, MembershipLevel, Promotion, User};
 use Database\Seeders\MembershipRewardsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -90,5 +90,34 @@ class AdminGiftCatalogTest extends TestCase
         MembershipLevel::query()->update(['is_active'=>false]);
         $this->get(route('admin.gifts.index',['level'=>'other']))->assertOk()->assertSee('Mốc Stars khác')
             ->assertViewHas('promotions',fn ($items)=>$items->total() === 7);
+    }
+
+    public function test_gift_detail_shows_checkout_conditions_and_attention_cards_filter_results(): void
+    {
+        $cinema = Cinema::create(['name' => 'Rạp ưu đãi quà', 'address' => 'A', 'city' => 'HCM']);
+        $gift = $this->gift(['code' => 'GIFTDETAIL', 'cinema_id' => $cinema->id,
+            'minimum_order_amount' => 80000, 'maximum_discount_amount' => 25000,
+            'budget_limit_amount' => 100000, 'budget_spent_amount' => 30000,
+            'stack_with_membership' => true, 'priority' => 12]);
+        $this->get(route('admin.gifts.index'))->assertOk()
+            ->assertSee('Rạp ưu đãi quà')->assertSee('70.000 đ')
+            ->assertSee('Cộng dồn ưu đãi hạng')->assertSee('GIFTDETAIL');
+
+        $gift->update(['usage_limit' => 0]);
+        $this->get(route('admin.gifts.index', ['status' => 'attention']))->assertOk()
+            ->assertSee('GIFTDETAIL')->assertSee('Cần kiểm tra')
+            ->assertDontSee('STARWELCOME');
+    }
+
+    public function test_used_gift_is_disabled_instead_of_deleted(): void
+    {
+        $gift = $this->gift(['code' => 'USEDGIFT', 'budget_spent_amount' => 20000]);
+        $this->get(route('admin.gifts.index'))->assertOk()
+            ->assertSee('Tắt quà tặng này?', false);
+
+        $this->delete(route('admin.gifts.destroy', $gift))
+            ->assertRedirect(route('admin.gifts.index'));
+        $this->assertSame('expired', $gift->fresh()->status);
+        $this->assertDatabaseHas('promotions', ['id' => $gift->id, 'code' => 'USEDGIFT']);
     }
 }

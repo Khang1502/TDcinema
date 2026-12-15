@@ -33,6 +33,7 @@
   let promoDiscount = Number(root.dataset.promoDiscount || 0);
   let memberDiscount = Number(root.dataset.memberDiscount || 0);
   let appliedCode = (root.dataset.appliedCode || '').toUpperCase();
+  let stackedPromo = root.dataset.appliedStack === 'true';
   let applyingPromo = false;
   const promoForm = document.getElementById('promoForm');
   const feedback = document.getElementById('promoFeedback');
@@ -65,15 +66,18 @@
       || holdExpiresAt <= Math.floor(Date.now() / 1000);
   };
   const renderDiscount = () => {
+    const amountDue = Math.round(Math.max(0, baseTotal - promoDiscount));
     if (promoRow) promoRow.style.display = appliedCode || promoDiscount > 0 ? 'flex' : 'none';
     if (promoValue) promoValue.textContent = '-' + fmt(promoDiscount);
     const summaryCode = document.getElementById('summaryPromoCode');
     if (summaryCode) summaryCode.textContent = appliedCode || (promoDiscount > 0 ? root.dataset.memberLevel || '' : '');
     const discountLabel = document.getElementById('summaryDiscountLabel');
-    if (discountLabel) discountLabel.textContent = appliedCode ? 'Khuyến mãi' : 'Ưu đãi thành viên';
+    if (discountLabel) discountLabel.textContent = appliedCode ? (stackedPromo ? 'Ưu đãi hạng + mã' : 'Khuyến mãi') : 'Ưu đãi thành viên';
     const pointsEstimate = document.getElementById('pointsEstimate');
-    if (pointsEstimate) pointsEstimate.textContent = new Intl.NumberFormat('vi-VN').format(Math.floor(Math.max(0, baseTotal - promoDiscount) / Math.max(1, Number(root.dataset.earnUnit || 1000))));
-    if (grandTotalEl) grandTotalEl.textContent = fmt(Math.max(0, baseTotal - promoDiscount));
+    if (pointsEstimate) pointsEstimate.textContent = new Intl.NumberFormat('vi-VN').format(Math.floor(amountDue / Math.max(1, Number(root.dataset.earnUnit || 1000))));
+    if (grandTotalEl) grandTotalEl.textContent = fmt(amountDue);
+    const quotedField = document.getElementById('payQuotedAmount');
+    if (quotedField) quotedField.value = amountDue;
     const field = document.getElementById('payPromo');
     if (field) field.value = appliedCode;
     if (appliedVoucher) appliedVoucher.hidden = !appliedCode;
@@ -135,6 +139,7 @@
         if (!Number.isFinite(discount) || discount < 0) throw new Error('Invalid discount');
         promoDiscount = Math.min(baseTotal, discount);
         appliedCode = (data.code || code).toUpperCase();
+        stackedPromo = data.stacked === true;
         const name = document.getElementById('appliedPromoName');
         const codeLabel = document.getElementById('appliedPromoCode');
         const discountLabel = document.getElementById('appliedPromoDiscount');
@@ -173,6 +178,7 @@
       const data = await response.json();
       if (Number.isFinite(Number(data.discount))) memberDiscount = Number(data.discount);
       appliedCode = '';
+      stackedPromo = false;
       promoDiscount = memberDiscount;
       if (promoCode) promoCode.value = '';
       setFeedback('Đã bỏ mã khuyến mãi. Bạn có thể chọn ưu đãi khác.', true);
@@ -204,7 +210,7 @@
     const promoCodeLabel = document.getElementById('modalPromoCode');
     if (promoCodeLabel) promoCodeLabel.textContent = appliedCode || (promoDiscount > 0 ? root.dataset.memberLevel || '' : '');
     const modalDiscountLabel = document.getElementById('modalDiscountLabel');
-    if (modalDiscountLabel) modalDiscountLabel.textContent = appliedCode ? 'Khuyến mãi' : 'Ưu đãi thành viên';
+    if (modalDiscountLabel) modalDiscountLabel.textContent = appliedCode ? (stackedPromo ? 'Ưu đãi hạng + mã' : 'Khuyến mãi') : 'Ưu đãi thành viên';
     const promoDiscountLabel = document.getElementById('modalPromoValue');
     if (promoDiscountLabel) promoDiscountLabel.textContent = '-' + fmt(promoDiscount);
     const modalTotal = document.getElementById('modalTotal');
@@ -243,9 +249,10 @@
     if (promoField) {
       promoField.value = appliedCode;
     }
-    if (totalField) {
-      totalField.value = baseTotal - promoDiscount;
-    }
+    const amountDue = Math.round(Math.max(0, baseTotal - promoDiscount));
+    if (totalField) totalField.value = amountDue;
+    const quotedField = document.getElementById('payQuotedAmount');
+    if (quotedField) quotedField.value = amountDue;
     const methodField = document.getElementById('payMethod');
     if (methodField) methodField.value = document.querySelector('input[name="payment_method"]:checked')?.value || '';
     hideModal();

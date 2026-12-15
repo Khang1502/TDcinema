@@ -33,15 +33,15 @@ class AdminDirectoryUsabilityTest extends TestCase
     {
         $fixture = $this->fixture(); $one = $this->ticket($fixture,1); $two = $this->ticket($fixture,2);
         $unpaid = $this->ticket($fixture,3,payment:null); $used = $this->ticket($fixture,4,'used');
-        $this->actingAs(User::factory()->create(['role'=>'staff']))->get(route('admin.tickets.index',['q'=>'090111']))
+        $this->actingAs(User::factory()->create(['role'=>'staff','cinema_id'=>$fixture['cinema']->id]))->get(route('admin.tickets.index',['q'=>'090111']))
             ->assertOk()->assertViewHas('tickets',fn ($items)=>$items->total()===4)
             ->assertViewHas('counts',fn ($counts)=>$counts['ready']===2 && $counts['used']===1);
         $this->get(route('admin.tickets.index',['q'=>'#'.$one->id]))->assertViewHas('tickets',fn ($items)=>$items->pluck('id')->all()===[$one->id])
             ->assertSee('70.000')->assertSee('Giá trị thanh toán');
-        $this->post(route('admin.tickets.booking-checkin',$one))->assertSessionHas('success');
+        $this->post(route('admin.tickets.booking-checkin',$one),['selection'=>'selected','ticket_ids'=>[$one->id]])->assertSessionHas('success');
         $this->assertSame('used',$one->fresh()->status); $this->assertSame('confirmed',$two->fresh()->status);
         $this->assertSame('confirmed',$unpaid->fresh()->status); $this->assertSame('used',$used->fresh()->status);
-        $this->post(route('admin.tickets.booking-checkin',$one))->assertSessionHasErrors('status');
+        $this->post(route('admin.tickets.booking-checkin',$one),['selection'=>'selected','ticket_ids'=>[$one->id]])->assertSessionHasErrors('ticket_ids');
     }
 
     public function test_ticket_counts_cover_all_filtered_pages_and_invalid_dates_are_rejected(): void
@@ -70,7 +70,8 @@ class AdminDirectoryUsabilityTest extends TestCase
     public function test_cinema_modes_keep_filters_and_operational_links_obey_permissions(): void
     {
         $fixture = $this->fixture();
-        $reader = User::factory()->create(['role'=>'staff','admin_permissions'=>['dashboard.view','cinemas.manage']]);
+        $reader = User::factory()->create(['role'=>'staff','cinema_id'=>$fixture['cinema']->id,
+            'admin_permissions'=>['dashboard.view','cinemas.manage']]);
         $this->actingAs($reader)->get(route('admin.cinemas.index',['q'=>'kiểm thử','view'=>'list']))->assertOk()
             ->assertViewHas('filters',fn ($filters)=>$filters['view']==='list')
             ->assertViewHas('cinemas',fn ($items)=>$items->total()===1)->assertDontSee('Báo cáo doanh thu')

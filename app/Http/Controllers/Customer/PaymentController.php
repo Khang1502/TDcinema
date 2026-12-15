@@ -7,17 +7,22 @@ use App\Models\Promotion;
 use App\Models\Showtime;
 use App\Models\PaymentMethod;
 use App\Models\FoodItem;
+use App\Models\Seat;
+use App\Models\Ticket;
 use App\Services\BookingService;
 use App\Services\BookingHoldService;
 use App\Services\PromotionService;
 use App\Services\MembershipService;
+use App\Services\PaymentAttemptService;
+use App\Services\InventoryAvailabilityService;
+use App\Payments\VnPayGateway;
+use App\Support\MoneyAmount;
 use Carbon\Carbon;
+use DateTimeImmutable;
 use Illuminate\Contracts\View\View as ViewContract;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -50,42 +55,54 @@ class PaymentController extends Controller
         }
 
         $ticketPrice = (float) ($showtime->base_price ?? 0);
-        $ticketTotal = $this->bookingService->calculateTicketTotal($showtime, $selectedSeats);
-        $comboTotal = max(0, (float) session('booking.combo_total', 0));
+        $ticketTotal = $this->bookingService->calculateTicketTotal($showtime, $selectedSeats, auth()->user());
+        $comboItems = session('booking.combo_items', []);
         if (request()->query->has('items')) {
             $selection = request()->validate([
                 'items' => ['required', 'array', 'max:100'],
                 'items.*' => ['integer', 'min:0', 'max:'.config('booking_limits.quantity_per_food_item')],
             ]);
             $quantities = collect($selection['items'])->filter(fn ($quantity) => (int) $quantity > 0);
-            $products = FoodItem::whereIn('id', $quantities->keys())->where('status', 'available')->get()->keyBy('id');
-            if ($products->count() !== $quantities->count()) {
-                throw ValidationException::withMessages(['items' => 'Có sản phẩm không còn bán. Vui lòng chọn lại combo.']);
-            }
-            $comboItems = $quantities->mapWithKeys(fn ($quantity, $id) => [$id => [
-                'quantity' => (int) $quantity,
-                'price' => (float) $products[$id]->price,
-            ]])->all();
-            $comboTotal = $quantities->reduce(fn ($sum, $quantity, $id) => $sum + (float) $products[$id]->price * (int) $quantity, 0);
-            session()->put('booking.combo_items', $comboItems);
-        } elseif (request()->query->has('combo_total')) {
-            // Hỗ trợ các đường dẫn thanh toán cũ chỉ truyền tổng combo.
-            $comboTotal = max(0, (float) request('combo_total'));
-            session()->forget('booking.combo_items');
+            $comboItems = $quantities->mapWithKeys(fn ($quantity, $id) => [$id => ['quantity' => (int) $quantity]])->all();
+        } elseif (request()->query('combo_total') === '0') {
+            $comboItems = [];
         }
+        $quantities = collect($comboItems)->map(fn ($item) => (int) ($item['quantity'] ?? 0))
+            ->filter(fn ($quantity) => $quantity > 0);
+        $products = FoodItem::whereIn('id', $quantities->keys())->where('status', 'available')->where('is_hidden', false)->get()->keyBy('id');
+        if ($products->count() !== $quantities->count()
+            || $quantities->contains(fn ($quantity) => $quantity > (int) config('booking_limits.quantity_per_food_item'))) {
+            throw ValidationException::withMessages(['items' => 'Có sản phẩm không còn bán hoặc vượt số lượng. Vui lòng chọn lại combo.']);
+        }
+        try {
+            app(InventoryAvailabilityService::class)->assertAvailable((int) $showtime->room->cinema_id, $quantities->all());
+        } catch (ValidationException $exception) {
+            session()->forget(['booking.combo_items', 'booking.combo_total']);
+            return redirect()->route('booking.combo', $showtime)->with('error', $exception->getMessage());
+        }
+        $comboItems = $quantities->mapWithKeys(fn ($quantity, $id) => [$id => [
+            'quantity' => $quantity, 'price' => (float) $products[$id]->price,
+        ]])->all();
+        $comboTotal = $quantities->reduce(fn ($sum, $quantity, $id) => $sum + (float) $products[$id]->price * $quantity, 0);
+        session()->put('booking.combo_items', $comboItems);
 
         // Lưu state tạm vào session để dùng cho bước thanh toán
         session()->put('booking.seats', $selectedSeats->implode(','));
         session()->put('booking.combo_total', $comboTotal);
 
-        // Khuyến mãi khả dụng (chung)
+        // Bảng giá và thứ tự mã dùng cùng quy tắc với giao dịch cuối.
+        $memberDiscount = $this->membership->discount(auth()->user(), $ticketTotal + $comboTotal);
         $availablePromos = Promotion::available()->eligibleFor(auth()->user())->orderBy('end_date')->get()
-            ->sortByDesc(fn ($promotion) => $promotion->discountFor($ticketTotal + $comboTotal))->values();
+            ->filter(fn ($promotion) => $promotion->appliesTo($ticketTotal + $comboTotal, $showtime->room->cinema_id, $memberDiscount))
+            ->sort(fn ($a, $b) => ($b->priority <=> $a->priority)
+                ?: ($b->discountForOrder($ticketTotal + $comboTotal, $memberDiscount)
+                    <=> $a->discountForOrder($ticketTotal + $comboTotal, $memberDiscount))
+                ?: ($a->id <=> $b->id))->values();
         $selectedCode = session('booking.promo_code', session('promotion.preferred_code', ''));
         $appliedPromo = $availablePromos->first(fn ($promotion) => strcasecmp($promotion->code, $selectedCode) === 0);
-        $memberLevel = $this->membership->levelFor((int) auth()->user()->points);
-        $memberDiscount = $this->membership->discount(auth()->user(), $ticketTotal + $comboTotal);
-        $promoDiscount = $appliedPromo?->discountFor($ticketTotal + $comboTotal) ?? $memberDiscount;
+        $memberLevel = $this->membership->levelFor(auth()->user()->tierScore());
+        $quote = $this->promotionService->quote($appliedPromo, auth()->user(), $ticketTotal, $comboTotal, $showtime->room->cinema_id);
+        $promoDiscount = $quote['total_discount'];
         if ($appliedPromo) session()->put('booking.promo_code', $appliedPromo->code);
         else session()->forget('booking.promo_code');
 
@@ -106,179 +123,180 @@ class PaymentController extends Controller
             'availablePromos'=> $availablePromos,
             'appliedPromo'   => $appliedPromo,
             'promoDiscount'  => $promoDiscount,
+            'amountDue'      => $quote['amount_due'],
             'memberLevel'    => $memberLevel,
             'memberDiscount' => $memberDiscount,
             'membershipSettings' => $this->membership->settings(),
-            'momoDemo'       => $this->momoDemoEnabled() && $paymentMethods->contains('key', 'momo'),
+            'momoDemo'       => $paymentMethods->contains('key', 'momo'),
             'startTime'      => Carbon::parse($showtime->start_time)->setTimezone($tz)->format('H:i'),
             'startDate'      => Carbon::parse($showtime->start_time)->setTimezone($tz)->translatedFormat('l, d/m/Y'),
         ]);
     }
 
-    /**
-     * Tạo giao dịch MoMo (sandbox/demo).
-     */
+    /** Direct MoMo route uses the same internal simulation as every online method. */
     public function momoPayment(Request $request, Showtime $showtime): RedirectResponse
     {
-        abort_unless($showtime->status === 'active' && $showtime->movie?->status === 'now_showing', 404);
-        if (!PaymentMethod::onlineEnabled('momo')) {
-            return redirect()->route('booking.payment', $showtime)->with('error', 'Phương thức MoMo đang tạm dừng. Vui lòng chọn phương thức khác.');
-        }
-        $hold = $this->bookingHoldService->active($showtime->id);
-        $seats = collect($hold['seats'] ?? []);
-        if ($seats->isEmpty()) {
-            return back()->with('error', 'Vui lòng chọn ghế.');
-        }
-
-        $ticketTotal = $this->bookingService->calculateTicketTotal($showtime, $seats);
-        $comboTotal  = max(0, (float) session('booking.combo_total', 0));
-        $amount      = $ticketTotal + $comboTotal;
-
-        // Tính lại từ dữ liệu đặt vé; lượt dùng chỉ trừ khi thanh toán thành công.
-        $data = $request->validate(['promo_code' => ['nullable', 'string', 'max:50']]);
-        $code = strtoupper(trim($data['promo_code'] ?? ''));
-        if ($code) {
-            try {
-                $promo = $this->promotionService->findAvailable($code);
-                $code = $promo->code;
-            } catch (\Illuminate\Validation\ValidationException $exception) {
-                return redirect()->route('booking.payment', $showtime)->with('error', $exception->getMessage());
-            }
-            $amount = max(0, $amount - $promo->discountFor($amount));
-        } else {
-            $amount = max(0, $amount - $this->membership->discount($request->user(), $amount));
-        }
-
-        if ($this->momoDemoEnabled()) {
-            session()->put('booking.pending_payment', [
-                'showtime_id' => $showtime->id, 'promo_code' => $code, 'method' => 'momo', 'mode' => 'demo',
-                'combo_total' => $comboTotal, 'combo_items' => session('booking.combo_items', []),
-            ]);
-            return $this->demoPaymentReturn($showtime, $code);
-        }
-
-        if ($amount <= 0) {
-            return redirect()->route('booking.payment', $showtime)->with('error', 'Số tiền không hợp lệ.');
-        }
-        // Config MoMo
-        $endpoint    = config('services.momo.endpoint');
-        $partnerCode = (string) config('services.momo.partner_code');
-        $accessKey   = (string) config('services.momo.access_key');
-        $secretKey   = (string) config('services.momo.secret_key');
-        if (! $partnerCode || ! $accessKey || ! $secretKey || ! $endpoint) {
-            session()->forget('booking.pending_payment');
+        if (! PaymentMethod::onlineEnabled('momo')) {
             return redirect()->route('booking.payment', $showtime)
-                ->with('error', 'MoMo chưa được cấu hình đầy đủ. Vui lòng chọn phương thức thanh toán khác. Ghế và mã khuyến mãi của bạn vẫn được giữ trong thời gian còn lại.');
-        }
-        $redirectUrl = route('booking.payment.return');
-        $ipnUrl      = route('booking.payment.ipn');
-
-        $orderId  = $partnerCode . '-' . Str::uuid();
-        $requestId= $orderId;
-        $orderInfo= 'Thanh toan ve phim ' . ($showtime->movie->title ?? 'TD Cinema');
-        $requestType = 'captureWallet';
-        $extraData = http_build_query([
-            'showtime_id' => $showtime->id,
-            'seats'       => $seats->implode(','),
-            'combo_total' => $comboTotal,
-            'promo_code'  => $code,
-        ]);
-
-        $rawHash = "accessKey={$accessKey}&amount={$amount}&extraData={$extraData}&ipnUrl={$ipnUrl}&orderId={$orderId}&orderInfo={$orderInfo}&partnerCode={$partnerCode}&redirectUrl={$redirectUrl}&requestId={$requestId}&requestType={$requestType}";
-        $signature = hash_hmac("sha256", $rawHash, $secretKey);
-
-        $payload = [
-            'partnerCode' => $partnerCode,
-            'partnerName' => 'TD Cinema',
-            'storeId'     => 'TD Cinema',
-            'requestId'   => $requestId,
-            'amount'      => $amount,
-            'orderId'     => $orderId,
-            'orderInfo'   => $orderInfo,
-            'redirectUrl' => $redirectUrl,
-            'ipnUrl'      => $ipnUrl,
-            'lang'        => 'vi',
-            'extraData'   => $extraData,
-            'requestType' => $requestType,
-            'signature'   => $signature,
-        ];
-
-        session()->put('booking.pending_payment', [
-            'showtime_id' => $showtime->id, 'promo_code' => $code, 'method' => 'momo', 'mode' => 'gateway',
-            'combo_total' => $comboTotal, 'combo_items' => session('booking.combo_items', []),
-        ]);
-        try {
-            $gatewayResponse = Http::acceptJson()->timeout(15)->connectTimeout(5)->post($endpoint, $payload);
-            $response = $gatewayResponse->json();
-        } catch (\Illuminate\Http\Client\ConnectionException $e) {
-            session()->forget('booking.pending_payment');
-            return redirect()->route('booking.payment', $showtime)
-                ->with('error', 'Chưa kết nối được MoMo. Vui lòng thử lại hoặc chọn phương thức khác. Ghế và mã khuyến mãi của bạn vẫn được giữ trong thời gian còn lại.');
+                ->with('error', 'Phương thức MoMo đang tạm dừng. Vui lòng chọn phương thức khác.');
         }
 
-        if ($gatewayResponse->successful() && is_array($response)
-            && ($response['resultCode'] ?? null) === 0 && ! empty($response['payUrl'])
-            && filter_var($response['payUrl'], FILTER_VALIDATE_URL)) {
-            return redirect()->away($response['payUrl']);
-        }
+        $request->merge(['payment_method' => 'momo']);
 
-        session()->forget('booking.pending_payment');
-        $resultCode = is_array($response) ? ($response['resultCode'] ?? null) : null;
-        Log::warning('MoMo rejected payment creation', ['http_status' => $gatewayResponse->status(), 'result_code' => $resultCode]);
-        $message = in_array((string) $resultCode, ['11', '13'], true)
-            ? 'Tài khoản nhận thanh toán MoMo chưa hợp lệ hoặc chưa được kích hoạt. Vui lòng chọn phương thức khác.'
-            : 'MoMo chưa thể tạo giao dịch. Vui lòng thử lại hoặc chọn phương thức khác.';
-        return redirect()->route('booking.payment', $showtime)
-            ->with('error', $message.' Ghế và mã khuyến mãi của bạn vẫn được giữ trong thời gian còn lại.');
+        return $this->processPayment($request, $showtime);
     }
 
-    public function momoIpn(Request $request): JsonResponse
-    {
-        // TODO: xác thực chữ ký, cập nhật order (invoice) sang paid/failed
-        return response()->json(['message' => 'ok']);
-    }
-
-    /**
-     * Xử lý thanh toán theo phương thức được chọn.
-     * - momo: dùng chế độ demo/gateway đã cấu hình.
-     * - khác: fake success (dùng cho demo/đồ án).
-     */
+    /** Confirm the selected method through the internal demo flow. */
     public function processPayment(Request $request, Showtime $showtime)
     {
         abort_unless($showtime->status === 'active' && $showtime->movie?->status === 'now_showing', 404);
-        if (! $this->bookingHoldService->active($showtime->id)) {
+        $activeHold = $this->bookingHoldService->active($showtime->id);
+        if (! $activeHold) {
             return redirect()->route('booking.checkout', $showtime)
                 ->with('error', 'Thời gian giữ ghế đã hết. Vui lòng chọn lại ghế.');
         }
 
-        $data = $request->validate(['payment_method' => ['required', Rule::in(PaymentMethod::onlineCodes())], 'promo_code' => ['nullable', 'string', 'max:50']],
+        $data = $request->validate(['payment_method' => ['required', Rule::in(PaymentMethod::onlineCodes())], 'promo_code' => ['nullable', 'string', 'max:50'], 'quoted_amount' => ['nullable', 'integer', 'min:0', 'max:999999999']],
             ['payment_method.in'=>'Phương thức đã tạm dừng hoặc không hợp lệ. Vui lòng chọn lại.']);
         $code = strtoupper(trim($data['promo_code'] ?? ''));
+        $promotion = null;
         if ($code) {
             try {
-                $promotion = $this->promotionService->findAvailable($code);
+                $promotion = $this->promotionService->findAvailableForUser($code, $request->user(), cinemaId: $showtime->room?->cinema_id);
                 $code = $promotion->code;
             } catch (\Illuminate\Validation\ValidationException $exception) {
                 return redirect()->route('booking.payment', $showtime)->with('error', $exception->getMessage());
             }
         }
-        $method = $data['payment_method'];
-        // MoMo dùng chế độ đã cấu hình, không tự chuyển sang demo khi cổng báo lỗi.
-        if ($method === 'momo') {
-            return $this->momoPayment($request, $showtime);
+        $ticketTotal = $this->bookingService->calculateTicketTotal(
+            $showtime, collect($activeHold['seats'] ?? []), $request->user());
+        $realVnpay = $data['payment_method'] === 'vnpay' && PaymentMethod::realVnpayAvailable();
+        if ($realVnpay && ($showtime->start_time <= now()
+            || $showtime->room?->status !== 'active'
+            || $showtime->room?->cinema?->status !== 'active')) {
+            return redirect()->route('booking.payment', $showtime)
+                ->with('error', 'Suất chiếu hoặc rạp đã đóng. Vui lòng chọn lại lịch chiếu.');
         }
+        $comboItems = [];
+        if ($realVnpay) {
+            try {
+                [$comboItems, $comboTotal] = $this->realComboSnapshot();
+            } catch (ValidationException $exception) {
+                return redirect()->route('booking.payment', $showtime)->with('error', $exception->getMessage());
+            }
+        } else {
+            $comboTotal = (float) session('booking.combo_total', 0);
+        }
+        try {
+            $selectedCombos = $realVnpay ? $comboItems : session('booking.combo_items', []);
+            app(InventoryAvailabilityService::class)->assertAvailable(
+                (int) $showtime->room->cinema_id,
+                collect($selectedCombos)->mapWithKeys(fn ($item, $id) => [(int) $id => (int) ($item['quantity'] ?? 0)])->all()
+            );
+        } catch (ValidationException $exception) {
+            session()->forget(['booking.combo_items', 'booking.combo_total']);
+            return redirect()->route('booking.combo', $showtime)->with('error', $exception->getMessage());
+        }
+        try {
+            $quote = $this->promotionService->quote($promotion, $request->user(), $ticketTotal,
+                $comboTotal, $showtime->room?->cinema_id);
+        } catch (ValidationException $exception) {
+            return redirect()->route('booking.payment', $showtime)->with('error', $exception->getMessage());
+        }
+        if (isset($data['quoted_amount']) && (int) $data['quoted_amount'] !== $quote['amount_due']) {
+            return redirect()->route('booking.payment', $showtime)
+                ->with('error', 'Giá vé hoặc ưu đãi đã thay đổi. Vui lòng xem lại số tiền và xác nhận lại.');
+        }
+        if ($realVnpay) {
+            if (! isset($data['quoted_amount']) || $quote['amount_due'] < 1) {
+                return redirect()->route('booking.payment', $showtime)
+                    ->with('error', 'Đơn hàng không cần thu tiền qua VNPay. Vui lòng chọn lại phương thức thanh toán.');
+            }
+            $seatCodes = collect($activeHold['seats'])->map(fn ($code) => strtoupper((string) $code));
+            $seatIds = Seat::where('room_id', $showtime->room_id)->where('status', 1)->get()
+                ->filter(fn (Seat $seat) => $seatCodes->contains($seat->seat_row.$seat->seat_number))
+                ->pluck('id');
+            if ($seatIds->count() !== $seatCodes->count()
+                || Ticket::where('showtime_id', $showtime->id)
+                    ->whereIn('seat_id', $seatIds)->whereNotNull('active_claim')->exists()) {
+                return redirect()->route('booking.payment', $showtime)
+                    ->with('error', 'Ghế đã được bán hoặc không còn khả dụng. Vui lòng chọn lại ghế.');
+            }
+            try {
+                $attempt = app(PaymentAttemptService::class)->open($request->user(), $activeHold,
+                    $quote['amount_due'], $comboItems, $code ?: null);
+                $gateway = new VnPayGateway(
+                    (string) config('payments.vnpay.merchant_code'),
+                    (string) config('payments.vnpay.hash_secret'),
+                    (string) config('payments.vnpay.payment_url')
+                );
+                $returnUrl = rtrim((string) config('app.url'), '/')
+                    .route('booking.payment.vnpay.return', absolute: false);
+                $createdAt = DateTimeImmutable::createFromInterface(now());
+                $expiresAt = DateTimeImmutable::createFromInterface($attempt->expires_at);
+                $url = $gateway->checkoutUrl($attempt->reference, $attempt->amount_vnd,
+                    $returnUrl, (string) $request->ip(), 'TD Cinema dat ve '.$attempt->reference,
+                    $createdAt, $expiresAt);
 
+                return redirect()->away($url);
+            } catch (\InvalidArgumentException|ValidationException $exception) {
+                return redirect()->route('booking.payment', $showtime)->with('error', $exception->getMessage());
+            }
+        }
+        $method = $data['payment_method'];
+        $previous = session('booking.pending_payment', []);
+        $idempotencyKey = (int) ($previous['showtime_id'] ?? 0) === $showtime->id
+            && ($previous['hold_token'] ?? null) === $activeHold['token']
+            ? ($previous['idempotency_key'] ?? (string) Str::uuid())
+            : (string) Str::uuid();
         session()->put('booking.pending_payment', [
             'showtime_id' => $showtime->id, 'promo_code' => $code, 'method' => $method, 'mode' => 'demo',
-            'combo_total' => (float) session('booking.combo_total', 0),
+            'hold_token' => $activeHold['token'], 'idempotency_key' => $idempotencyKey,
+            'combo_total' => $comboTotal,
+            'quoted_amount' => $quote['amount_due'],
             'combo_items' => session('booking.combo_items', []),
         ]);
         return $this->demoPaymentReturn($showtime, $code);
     }
 
-    private function momoDemoEnabled(): bool
+    /** Re-read live menu prices before sending a customer to a provider that can charge money. */
+    private function realComboSnapshot(): array
     {
-        return config('services.momo.mode') === 'demo' && app()->environment('local', 'testing');
+        $selected = session('booking.combo_items', []);
+        if (! is_array($selected) || count($selected) > 100) {
+            throw ValidationException::withMessages(['items' => 'Combo không hợp lệ. Vui lòng chọn lại.']);
+        }
+        if ($selected === []) {
+            return [[], 0.0];
+        }
+        $products = FoodItem::whereIn('id', array_keys($selected))->where('status', 'available')->where('is_hidden', false)
+            ->get()->keyBy('id');
+        if ($products->count() !== count($selected)) {
+            throw ValidationException::withMessages(['items' => 'Combo đã ngừng bán. Vui lòng chọn lại.']);
+        }
+        $snapshot = [];
+        $totalCents = 0;
+        foreach ($selected as $id => $item) {
+            $quantity = $item['quantity'] ?? null;
+            if (! ctype_digit((string) $id) || (int) $id < 1
+                || ! is_int($quantity) || $quantity < 1
+                || $quantity > (int) config('booking_limits.quantity_per_food_item')) {
+                throw ValidationException::withMessages(['items' => 'Số lượng combo không hợp lệ.']);
+            }
+            try {
+                $currentCents = MoneyAmount::toCents((string) $products[$id]->price);
+                $selectedCents = MoneyAmount::toCents((string) ($item['price'] ?? ''));
+            } catch (\InvalidArgumentException) {
+                throw ValidationException::withMessages(['items' => 'Giá combo không hợp lệ.']);
+            }
+            if ($currentCents !== $selectedCents) {
+                throw ValidationException::withMessages(['items' => 'Giá combo đã thay đổi. Vui lòng xem lại số tiền và xác nhận lại.']);
+            }
+            $snapshot[$id] = ['quantity' => $quantity, 'price' => MoneyAmount::fromCents($currentCents)];
+            $totalCents += $currentCents * $quantity;
+        }
+
+        return [$snapshot, $totalCents / 100];
     }
 
     private function demoPaymentReturn(Showtime $showtime, string $code): RedirectResponse
@@ -290,10 +308,14 @@ class PaymentController extends Controller
             'promo_code'  => $code,
         ]);
 
-        return redirect()->route('booking.payment.return', [
+        $url = URL::temporarySignedRoute('booking.payment.return', now()->addMinutes(10), [
             'resultCode' => 0,
             'message'    => 'Thanh toán mô phỏng thành công. Không có tiền được trừ từ tài khoản của bạn.',
             'extraData'  => $extra,
         ]);
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $parameters);
+        session()->put('booking.pending_payment.return_signature', $parameters['signature']);
+
+        return redirect()->to($url);
     }
 }

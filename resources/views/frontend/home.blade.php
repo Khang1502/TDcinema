@@ -103,14 +103,14 @@
     <title>{{ $seoTitle }}</title>
     <meta name="description" content="{{ $seoDesc }}">
     <script type="application/ld+json">
-        {!! json_encode($orgSchema, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES) !!}
+        {!! json_encode($orgSchema, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES) !!}
     </script>
     <script type="application/ld+json">
-        {!! json_encode($siteSchema, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES) !!}
+        {!! json_encode($siteSchema, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES) !!}
     </script>
     @if($movieSchema)
         <script type="application/ld+json">
-            {!! json_encode($movieSchema, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES) !!}
+            {!! json_encode($movieSchema, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES) !!}
         </script>
     @endif
         <link rel="stylesheet" href="{{ asset('assets/css/frontend/home.css') }}?v={{ filemtime(public_path('assets/css/frontend/home.css')) }}">

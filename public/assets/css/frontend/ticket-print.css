@@ -1,0 +1,44 @@
+:root{color-scheme:light;font-family:'Be Vietnam Pro',Arial,Helvetica,sans-serif;color:#122038;background:#edf2f7}
+*{box-sizing:border-box}
+body{margin:0;font-size:16px;line-height:1.5}
+.ticket-document{width:min(100%,860px);margin:0 auto;padding:24px 16px 48px}
+.ticket-document__actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+.ticket-document__actions a,.ticket-document__actions button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:10px 16px;border:1px solid #214a74;border-radius:9px;background:#fff;color:#12385e;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+.ticket-document__actions button{background:#1169b3;color:#fff;border-color:#1169b3}
+.ticket-document__actions :is(a,button):focus-visible{outline:3px solid #f97316;outline-offset:3px}
+.ticket-paper{background:#fff;border:1px solid #cdd8e5;border-radius:18px;box-shadow:0 20px 45px #18375818;padding:32px}
+.ticket-paper__header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding-bottom:24px;border-bottom:2px solid #dbe6f2}
+.ticket-paper__brand{color:#ef533f;font-size:13px;font-weight:800;letter-spacing:.13em}
+.ticket-paper h1{margin:4px 0 8px;font-size:32px;line-height:1.15}
+.ticket-paper h2{margin:0 0 12px;font-size:24px;line-height:1.2}
+.ticket-paper h3{margin:0 0 12px;font-size:18px}
+.ticket-paper p{margin:0;color:#43556c}
+.ticket-paper__code{min-width:190px;padding:12px 15px;border:1px solid #b8d4ec;border-radius:12px;background:#edf7ff;text-align:right}
+.ticket-paper__code span{display:block;color:#45627d;font-size:13px}
+.ticket-paper__code strong{display:block;color:#12385e;font-size:18px;overflow-wrap:anywhere}
+.ticket-paper__screening{display:flex;align-items:flex-start;gap:20px;padding:24px 0}
+.ticket-paper__poster{width:100px;aspect-ratio:2/3;object-fit:cover;border-radius:9px;background:#e8eef5}
+.ticket-paper__screening-info{min-width:0;flex:1}
+.ticket-paper__facts{display:grid;gap:6px;margin:0}
+.ticket-paper__facts div{display:grid;grid-template-columns:105px minmax(0,1fr);gap:8px}
+.ticket-paper__facts dt{color:#51637a}
+.ticket-paper__facts dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+.ticket-paper__seats,.ticket-paper__food{padding:18px 0;border-top:1px solid #e0e8f0}
+.ticket-paper__seat-list{display:flex;flex-wrap:wrap;gap:10px}
+.ticket-paper__seat{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid #a9cced;border-radius:8px;background:#ecf6ff;color:#133d62}
+.ticket-paper__seat--used{background:#eaf5ed;border-color:#a8d4b3;color:#1b5a31}
+.ticket-paper__seat span{font-size:13px}
+.ticket-paper__food ul{list-style:none;margin:0;padding:0}
+.ticket-paper__food li{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px dashed #dbe3eb}
+.ticket-paper__food li span:last-child{color:#51637a;white-space:nowrap}
+.ticket-paper__qr-grid{display:flex;align-items:stretch;flex-wrap:wrap;gap:16px;padding-top:20px;border-top:1px solid #e0e8f0}
+.ticket-paper__qr{flex:1 1 235px;max-width:310px;padding:18px;border:1px solid #b7d1e7;border-radius:12px;text-align:center}
+.ticket-paper__qr--food{border-color:#f0c17a;background:#fff9eb}
+.ticket-paper__qr img{display:block;max-width:100%;height:auto;margin:0 auto 8px}
+.ticket-paper__qr p{font-size:14px}
+.ticket-paper__notice{align-self:center;padding:16px;border-radius:10px;background:#eff4f8}
+.ticket-paper__footer{margin-top:24px;padding-top:18px;border-top:2px solid #dbe6f2}
+.ticket-paper__footer p{display:flex;justify-content:space-between;gap:12px;color:#122038;font-weight:700}
+.ticket-paper__footer small{display:block;margin-top:9px;color:#51637a}
+@media(max-width:600px){.ticket-document{padding:12px 10px 32px}.ticket-paper{padding:20px 16px;border-radius:12px}.ticket-paper__header{display:block}.ticket-paper__code{margin-top:18px;text-align:left}.ticket-paper__screening{gap:14px}.ticket-paper__poster{width:72px}.ticket-paper h1{font-size:27px}.ticket-paper h2{font-size:20px}.ticket-paper__facts div{grid-template-columns:1fr;gap:0}.ticket-paper__food li{flex-wrap:wrap}.ticket-paper__qr{max-width:none}}
+@media print{@page{size:A4;margin:12mm}:root{background:#fff}body{font-size:13px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ticket-document{width:100%;padding:0}.ticket-document__actions{display:none}.ticket-paper{border:0;border-radius:0;box-shadow:none;padding:0}.ticket-paper__header{padding-bottom:14px}.ticket-paper__screening{padding:15px 0}.ticket-paper__seats,.ticket-paper__food{padding:12px 0}.ticket-paper__qr-grid{padding-top:12px}.ticket-paper__qr{break-inside:avoid}.ticket-paper__footer{margin-top:16px}.ticket-paper__poster{width:80px}.ticket-paper h1{font-size:25px}.ticket-paper h2{font-size:20px}}

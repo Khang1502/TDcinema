@@ -19,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
         AuthServiceProvider::class,
     ])
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->web(append: [\App\Http\Middleware\EnsureAccountIsActive::class]);
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
             'only_customer' => \App\Http\Middleware\RedirectNonCustomer::class,

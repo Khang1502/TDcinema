@@ -14,19 +14,15 @@ class FoodAndPromotionsSeeder extends Seeder
 {
     public function run(): void
     {
-        FoodOrderItem::truncate();
-        FoodOrder::truncate();
-        FoodItem::truncate();
-        Promotion::truncate();
-
-        $combo = FoodItem::create([
+        $combo = FoodItem::firstOrCreate(['name' => 'Combo Bắp Nước Lớn'], [
             'name'        => 'Combo Bắp Nước Lớn',
             'description' => '1 bắp lớn + 2 nước ngọt',
+            'components' => [['name' => 'Bắp lớn', 'quantity' => 1], ['name' => 'Nước ngọt', 'quantity' => 2]],
             'price'       => 89000,
             'image'       => 'https://cdn.galaxycine.vn/media/2025/4/11/combo-2-big-1920x1320_1744354864910.jpg',
         ]);
 
-        $promotion = Promotion::create([
+        Promotion::firstOrCreate(['code' => 'HAPPYDAY'], [
             'name'         => 'Happy Day',
             'code'         => 'HAPPYDAY',
             'type'         => 'percent',
@@ -41,7 +37,7 @@ class FoodAndPromotionsSeeder extends Seeder
         $ticket = Ticket::first();
 
         if ($user && $ticket) {
-            $order = FoodOrder::create([
+            $order = FoodOrder::firstOrCreate(['pickup_code' => 'F123'], [
                 'user_id'     => $user->id,
                 'ticket_id'   => $ticket->id,
                 'total_price' => 89000,
@@ -49,7 +45,7 @@ class FoodAndPromotionsSeeder extends Seeder
                 'status'      => 'pending',
             ]);
 
-            FoodOrderItem::create([
+            FoodOrderItem::firstOrCreate(['food_order_id' => $order->id, 'food_item_id' => $combo->id], [
                 'food_order_id' => $order->id,
                 'food_item_id'  => $combo->id,
                 'quantity'      => 1,

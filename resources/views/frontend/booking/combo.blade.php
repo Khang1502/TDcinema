@@ -6,8 +6,6 @@
     $posterUrl = $movie->posterUrl();
     $ageBadge = strtoupper($movie->age_rating ?? 'T13');
     $ticketCount = max($selectedSeats->count(), 0);
-    $ticketPrice = (float) ($showtime->base_price ?? 0);
-    $ticketTotal = $ticketCount * $ticketPrice;
 @endphp
 <!DOCTYPE html>
 <html lang="vi">
@@ -49,7 +47,8 @@
             <div class="card">
                 <div class="list-title">Chọn Combo / Sản phẩm · tối đa {{ config('booking_limits.quantity_per_food_item') }} phần mỗi loại</div>
                 @foreach($combos as $combo)
-                    <div class="combo-item" data-id="{{ $combo->id }}" data-price="{{ $combo->price }}">
+                    @php $stockLimit = $foodStockLimits[$combo->id] ?? 0; $saleStatus = $combo->saleStatus($stockLimit); $canSell = $saleStatus === 'available'; @endphp
+                    <div @class(['combo-item', 'combo-item--sold-out' => $saleStatus === 'out_of_stock', 'combo-item--paused' => $saleStatus === 'unavailable']) data-id="{{ $combo->id }}" data-price="{{ $combo->price }}" data-max-qty="{{ $canSell ? $stockLimit : 0 }}">
                         <div class="combo-thumb">
                             <img src="{{ $combo->imageUrl() ?? asset('assets/images/ui/cinema-placeholder.svg') }}" alt="{{ $combo->name }}">
                         </div>
@@ -57,11 +56,13 @@
                             <div class="combo-name">{{ $combo->name }}</div>
                             <div class="combo-desc">{{ Str::limit($combo->description ?? 'Combo', 120) }}</div>
                             <div class="combo-price">{{ number_format($combo->price, 0, ',', '.') }} đ</div>
+                            @if($saleStatus === 'out_of_stock')<div class="combo-stock-state" role="status">Sản phẩm này đã hết hàng{{ $combo->status === 'available' ? ' tại rạp này' : '' }}.</div>
+                            @elseif($saleStatus === 'unavailable')<div class="combo-stock-state combo-stock-state--paused" role="status">Sản phẩm này đã tạm ngưng bán.</div>@endif
                         </div>
                         <div class="qty">
-                            <button class="btn-minus">-</button>
+                            <button type="button" class="btn-minus" disabled aria-label="Giảm số lượng {{ $combo->name }}">-</button>
                             <span class="qty-value">0</span>
-                            <button class="btn-plus">+</button>
+                            <button type="button" class="btn-plus" @disabled(!$canSell) aria-label="Tăng số lượng {{ $combo->name }}">+</button>
                         </div>
                     </div>
                 @endforeach
@@ -77,7 +78,7 @@
                         <div class="summary-meta">2D Phụ Đề – <span class="badge">{{ $ageBadge }}</span></div>
                     </div>
                 </div>
-                <div class="summary-meta" style="margin-top:10px;font-weight:700;">{{ $showtime->room->cinema->name ?? '-' }} - {{ strtoupper($showtime->room->name ?? '-') }}</div>
+                <div class="summary-meta" style="margin-top:10px;font-weight:700;">{{ $showtime->room->cinema->name ?? '-' }} - {{ $showtime->room->name ?? '-' }}</div>
                 <div class="summary-meta">Suất: <strong>{{ $startTime }}</strong> - {{ $startDate }}</div>
                 <div class="summary-meta">Ghế: {{ $selectedSeats->isNotEmpty() ? $selectedSeats->implode(', ') : 'Chưa chọn ghế' }}</div>
 

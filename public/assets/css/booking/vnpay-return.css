@@ -1,0 +1,15 @@
+body{margin:0;min-height:100vh;background:#f4f7fb;color:#11213a;font-family:'Be Vietnam Pro',sans-serif}
+.payment-status{max-width:760px;margin:0 auto;padding:48px 20px 72px}
+.payment-status__brand{display:inline-block;margin-bottom:26px;color:#1474d4;font-size:23px;font-weight:800;text-decoration:none}
+.payment-status__card{padding:clamp(24px,5vw,44px);background:#fff;border:1px solid #dce5ef;border-radius:22px;box-shadow:0 18px 54px rgba(15,35,65,.09)}
+.payment-status__eyebrow{color:#1474d4;font-size:12px;font-weight:800;letter-spacing:.12em}
+.payment-status h1{margin:12px 0 16px;font-size:clamp(26px,4vw,36px);line-height:1.3}
+.payment-status p{margin:0 0 18px;color:#425470;line-height:1.75}
+.payment-status__reference strong{color:#11213a;overflow-wrap:anywhere}
+.payment-status__details{margin:24px 0;padding:12px 0;border-top:1px solid #e4ebf3;border-bottom:1px solid #e4ebf3}
+.payment-status__details div{display:flex;justify-content:space-between;gap:18px;padding:10px 0}
+.payment-status__details dt{color:#5e7088}.payment-status__details dd{margin:0;text-align:right;font-weight:700;overflow-wrap:anywhere}
+.payment-status__actions{display:flex;flex-wrap:wrap;gap:12px}
+.payment-status__actions a{display:inline-flex;align-items:center;justify-content:center;min-height:45px;padding:0 20px;border-radius:10px;text-align:center;text-decoration:none;font-weight:700}
+.payment-status__primary{background:#1474d4;color:#fff}.payment-status__secondary{border:1px solid #c7d7e8;color:#174a7b}
+@media(max-width:520px){.payment-status{padding:24px 14px 48px}.payment-status__details div{display:block}.payment-status__details dd{margin-top:5px;text-align:left}.payment-status__actions a{width:100%}}

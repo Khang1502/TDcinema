@@ -11,6 +11,7 @@
   const paymentUrl = root.dataset.paymentUrl || '';
   const currencySuffix = root.dataset.currencySuffix || '';
   const maxComboQty = Number(root.dataset.maxComboQty || 10);
+  const payLink = document.getElementById('payLink');
 
   const countdownEl = document.getElementById('countdown');
   const tick = () => {
@@ -32,7 +33,6 @@
   const combos = Array.from(document.querySelectorAll('.combo-item'));
   const summaryItems = document.getElementById('summaryItems');
   const grandTotal = document.getElementById('grandTotal');
-  const payLink = document.getElementById('payLink');
   const ticketTotalEl = document.getElementById('ticketTotal');
   const fmt = (value) => new Intl.NumberFormat('vi-VN').format(value) + currencySuffix;
 
@@ -45,6 +45,11 @@
     combos.forEach((combo) => {
       const qtyEl = combo.querySelector('.qty-value');
       const qty = Number(qtyEl?.textContent || 0);
+      const limit = Math.min(maxComboQty, Math.max(0, Number(combo.dataset.maxQty || 0)));
+      const minusButton = combo.querySelector('.btn-minus');
+      const plusButton = combo.querySelector('.btn-plus');
+      if (minusButton) minusButton.disabled = qty <= 0;
+      if (plusButton) plusButton.disabled = qty >= limit;
       if (qty > 0) {
         const price = Number(combo.dataset.price || 0);
         comboTotal += qty * price;
@@ -70,6 +75,7 @@
   };
 
   combos.forEach((combo) => {
+    const limit = Math.min(maxComboQty, Math.max(0, Number(combo.dataset.maxQty || 0)));
     const minus = combo.querySelector('.btn-minus');
     const plus = combo.querySelector('.btn-plus');
     const value = combo.querySelector('.qty-value');
@@ -85,7 +91,7 @@
       if (!value) {
         return;
       }
-      const next = Math.min(maxComboQty, Number(value.textContent) + 1);
+      const next = Math.min(limit, Number(value.textContent) + 1);
       value.textContent = String(next);
       render();
     });

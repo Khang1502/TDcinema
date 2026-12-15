@@ -4,20 +4,15 @@ namespace App\Http\Controllers\Customer;
 
 use App\Http\Controllers\Controller;
 use App\Models\Showtime;
-use App\Models\Seat;
-use App\Models\Ticket;
-use App\Models\Invoice;
-use App\Models\FoodOrder;
-use App\Models\Payment;
+use App\Models\Order;
+use App\Payments\OnlineCheckoutRequest;
 use App\Services\BookingService;
 use App\Services\BookingHoldService;
-use App\Services\PromotionService;
-use App\Services\MembershipService;
+use App\Services\OnlineOrderFinalizer;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\View\View as ViewContract;
-use Illuminate\Support\Str;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 class FakePaymentController extends Controller
@@ -25,8 +20,7 @@ class FakePaymentController extends Controller
     public function __construct(
         private readonly BookingService $bookingService,
         private readonly BookingHoldService $bookingHoldService,
-        private readonly PromotionService $promotionService,
-        private readonly MembershipService $membership
+        private readonly OnlineOrderFinalizer $finalizer
     ) {
     }
 
@@ -35,6 +29,42 @@ class FakePaymentController extends Controller
      */
     public function return(Request $request): ViewContract
     {
+        abort_unless($request->hasValidSignature() && $request->query('resultCode') === '0', 403);
+
+        $signature = (string) $request->query('signature', '');
+        if (session('booking.pending_payment.mode') !== 'demo') {
+            $receipt = session('booking.last_receipt');
+            abort_unless(is_array($receipt)
+                && hash_equals((string) ($receipt['signature'] ?? ''), $signature)
+                && (int) ($receipt['user_id'] ?? 0) === (int) Auth::id(), 403);
+            $order = Order::whereKey($receipt['order_id'])->where('user_id', Auth::id())->firstOrFail();
+            $showtime = Showtime::with(['movie', 'room.cinema'])->findOrFail($receipt['showtime_id']);
+            $receiptCode = $order->publicReceiptCode();
+            $qrSvg = $receiptCode ? QrCode::format('svg')->encoding('UTF-8')->size(200)->margin(1)->generate($receiptCode) : null;
+
+            return view('frontend.booking.confirm', [
+                'success' => true, 'message' => 'Thanh toán mô phỏng thành công.', 'demoPayment' => true,
+                'showtime' => $showtime, 'selectedSeats' => collect($receipt['seats']),
+                'ticketTotal' => $receipt['ticket_total'], 'comboTotal' => $receipt['combo_total'],
+                'grandTotal' => $order->total_amount, 'promoDiscount' => $receipt['promo_discount'],
+                'appliedPromoCode' => $receipt['promo_code'], 'pointsEarned' => $receipt['points_earned'],
+                'bookingCode' => $receiptCode, 'foodPickupCode' => $order->foodOrders()->exists() ? $receiptCode : null,
+                'orderId' => $order->id,
+                'qrUrl' => $qrSvg ? 'data:image/svg+xml;base64,'.base64_encode($qrSvg) : null,
+            ]);
+        }
+
+        abort_unless(\App\Models\PaymentMethod::demoAvailable(), 503,
+            'Thanh toán mô phỏng đang tắt. Chưa phát hành vé.');
+
+        $pending = session('booking.pending_payment', []);
+        abort_unless(hash_equals((string) ($pending['return_signature'] ?? ''), $signature), 403);
+        if (! empty($pending['idempotency_key'])) {
+            $existing = Order::where('idempotency_key', $pending['idempotency_key'])
+                ->where('user_id', Auth::id())->first();
+            if ($existing) return $this->existingOrderView($existing, $signature);
+        }
+
         $resultCode = (string) $request->query('resultCode', '');
         $message    = urldecode($request->query('message', 'Thanh toán thất bại.'));
 
@@ -45,7 +75,7 @@ class FakePaymentController extends Controller
         $showtime = null;
         $selectedSeats = collect();
         $ticketTotal = 0;
-        $comboTotal = (float) ($extra['combo_total'] ?? 0);
+        $comboTotal = 0.0;
 
         if (!empty($extra['showtime_id'])) {
             $showtime = Showtime::with(['movie', 'room.cinema'])->find($extra['showtime_id']);
@@ -54,7 +84,6 @@ class FakePaymentController extends Controller
         $selectedSeats = $this->bookingService->parseSeatCodes($extra['seats'] ?? '');
         $sessionSeats = $this->bookingService->parseSeatCodes(session('booking.seats', ''));
         $activeHold = $showtime ? $this->bookingHoldService->active($showtime->id) : null;
-        $pending = session('booking.pending_payment', []);
         $hasValidSession = $activeHold !== null
             && (int) ($pending['showtime_id'] ?? 0) === $showtime?->id
             && $sessionSeats->isNotEmpty()
@@ -83,106 +112,25 @@ class FakePaymentController extends Controller
             $message = 'Phiên đặt vé đã hết hoặc chưa đăng nhập.';
         }
 
-        $bookingCode = 'WEB-'.Str::upper(Str::random(16));
-        $qrSvg = QrCode::format('svg')
-            ->encoding('UTF-8')
-            ->size(200)
-            ->margin(1)
-            ->generate($bookingCode);
-        $qrUrl = 'data:image/svg+xml;base64,' . base64_encode($qrSvg);
+        $bookingCode = null;
 
         // Nếu thành công và có showtime + ghế => ghi xuống DB (demo)
         if ($success && $showtime && $selectedSeats->isNotEmpty() && Auth::check()) {
             try {
-                DB::transaction(function () use ($showtime, $selectedSeats, $ticketTotal, $comboTotal, $comboItems, &$grandTotal, &$promoDiscount, &$appliedPromoCode, &$pointsEarned, &$foodPickupCode, $bookingCode, $pending) {
-                    $currentShow = Showtime::with('movie')->lockForUpdate()->findOrFail($showtime->id);
-                    if ($currentShow->status !== 'active' || $currentShow->movie?->status !== 'now_showing') {
-                        throw \Illuminate\Validation\ValidationException::withMessages(['showtime' => 'Suất chiếu đã đóng hoặc phim chưa mở lịch.']);
-                    }
-                    $seatIds = Seat::where('room_id', $showtime->room_id)
-                        ->whereIn(DB::raw("CONCAT(seat_row, seat_number)"), $selectedSeats->all())
-                        ->pluck('id', DB::raw("CONCAT(seat_row, seat_number)"))
-                        ->toArray();
-                    if (count($seatIds) !== $selectedSeats->count()) {
-                        throw \Illuminate\Validation\ValidationException::withMessages(['seats' => 'Ghế đã chọn không còn hợp lệ.']);
-                    }
-                    $promotion = ! empty($pending['promo_code']) ? $this->promotionService->findAvailable($pending['promo_code'], true) : null;
-                    $member = \App\Models\User::whereKey(Auth::id())->lockForUpdate()->firstOrFail();
-                    $memberLevel = $this->membership->levelFor((int) $member->points);
-                    $memberDiscount = $promotion ? 0 : $this->membership->discount($member, $ticketTotal + $comboTotal);
-                    $promoDiscount = $promotion?->discountFor($ticketTotal + $comboTotal) ?? $memberDiscount;
-                    $grandTotal = max(0, $ticketTotal + $comboTotal - $promoDiscount);
-                    $appliedPromoCode = $promotion?->code ?? ($memberDiscount > 0 ? $memberLevel?->name : '');
-
-                    $userId = Auth::check() ? Auth::id() : null;
-                    $tickets = [];
-                    $seatCount = max(count($selectedSeats), 1);
-                    $perTicketPrice = ($ticketTotal / $seatCount); // chỉ phần vé
-                    $perTicketPayment = round($grandTotal / $seatCount, 2);
-                    $paidAmount = 0;
-                    foreach ($selectedSeats as $code) {
-                        if (empty($seatIds[$code])) {
-                            continue;
-                        }
-                        $ticket = Ticket::create([
-                            'user_id'     => $userId,
-                            'showtime_id' => $showtime->id,
-                            'seat_id'     => $seatIds[$code],
-                            'price'       => $perTicketPrice,
-                            // Dùng mã booking chung cho mọi vé để khớp QR hiển thị cho khách
-                            'qr_code'     => $bookingCode,
-                            'status'      => 'confirmed',
-                            'booked_at'   => now(),
-                        ]);
-
-                        $paymentAmount = count($tickets) === $seatCount - 1 ? round($grandTotal - $paidAmount, 2) : $perTicketPayment;
-                        $paidAmount += $paymentAmount;
-                        Payment::create([
-                            'ticket_id' => $ticket->id,
-                            'amount'    => $paymentAmount,
-                            'method'    => $pending['method'],
-                            'status'    => 'paid',
-                            'paid_at'   => now(),
-                        ]);
-
-                        $tickets[] = $ticket;
-                    }
-
-                    if (!empty($tickets)) {
-                        $invoice = Invoice::create([
-                            'user_id'      => $userId,
-                            'ticket_id'    => $tickets[0]->id,
-                            'promotion_id' => $promotion?->id,
-                            'total_amount' => $grandTotal,
-                            'invoice_code' => 'INV' . strtoupper(Str::random(8)),
-                            'membership_level_name' => $memberDiscount > 0 ? $memberLevel?->name : null,
-                            'membership_discount' => $memberDiscount,
-                        ]);
-                        if ($promotion) $this->promotionService->consume($promotion);
-                        $pointsEarned = $this->membership->award($invoice);
-
-                        // Gắn đơn bắp nước với vé đầu tiên; giá và số lượng lấy từ phiên thanh toán đã xác minh.
-                        if ($comboTotal > 0 && $userId) {
-                            $foodOrder = FoodOrder::create([
-                                'user_id'     => $userId,
-                                'ticket_id'   => $tickets[0]->id,
-                                'total_price' => $comboTotal,
-                                'pickup_code' => 'F' . strtoupper(Str::random(5)),
-                                'status'      => 'completed',
-                            ]);
-                            $foodPickupCode = $foodOrder->pickup_code;
-                            foreach ($comboItems as $id => $item) {
-                                $foodOrder->items()->create([
-                                    'food_item_id' => $id,
-                                    'quantity' => (int) $item['quantity'],
-                                    'price' => (float) $item['price'],
-                                ]);
-                            }
-                        }
-                    }
-                });
-                $this->bookingHoldService->release();
+                if (! isset($pending['quoted_amount']) || empty($pending['idempotency_key'])) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'payment' => 'Phiên thanh toán không còn hợp lệ.',
+                    ]);
+                }
+                $order = $this->finalizer->finalize(new OnlineCheckoutRequest(
+                    (int) Auth::id(), $showtime->id, $selectedSeats->all(),
+                    $comboItems, ($pending['promo_code'] ?? '') ?: null,
+                    (int) $pending['quoted_amount'], (string) $pending['idempotency_key'],
+                    (string) $pending['method'], (string) ($activeHold['token'] ?? ''),
+                    (int) ($activeHold['expires_at'] ?? 0)
+                ));
                 session()->forget('promotion.preferred_code');
+                return $this->existingOrderView($order, $signature);
             } catch (\Illuminate\Validation\ValidationException $exception) {
                 $success = false;
                 $message = $exception->getMessage();
@@ -190,6 +138,18 @@ class FakePaymentController extends Controller
                 $grandTotal = $ticketTotal + $comboTotal;
                 $appliedPromoCode = '';
                 $pointsEarned = 0;
+                $bookingCode = null;
+            } catch (QueryException $exception) {
+                $isSeatClaimConflict = str_contains($exception->getMessage(), 'tickets_active_showtime_seat_unique')
+                    || str_contains($exception->getMessage(), 'tickets.showtime_id, tickets.seat_id, tickets.active_claim');
+                if (! $isSeatClaimConflict) throw $exception;
+                $success = false;
+                $message = 'Ghế vừa được khách khác mua. Vui lòng chọn lại ghế.';
+                $promoDiscount = 0;
+                $grandTotal = $ticketTotal + $comboTotal;
+                $appliedPromoCode = '';
+                $pointsEarned = 0;
+                $bookingCode = null;
             }
         }
 
@@ -207,7 +167,46 @@ class FakePaymentController extends Controller
             'pointsEarned'  => $pointsEarned,
             'bookingCode'   => $bookingCode,
             'foodPickupCode'=> $foodPickupCode,
-            'qrUrl'         => $qrUrl,
+            'qrUrl'         => null,
+        ]);
+    }
+
+    private function existingOrderView(Order $order, string $signature): ViewContract
+    {
+        $order->load(['tickets.seat', 'tickets.showtime.movie', 'tickets.showtime.room.cinema',
+            'foodOrders', 'invoices.promotion']);
+        $showtime = $order->tickets->first()?->showtime;
+        abort_unless($showtime, 403);
+
+        $selectedSeats = $order->tickets->map(fn ($ticket) => $ticket->seat?->seat_row.$ticket->seat?->seat_number);
+        $ticketTotal = (float) $order->tickets->sum('price');
+        $comboTotal = (float) $order->foodOrders->sum('total_price');
+        $invoice = $order->invoices->first();
+        $promoDiscount = max(0, $ticketTotal + $comboTotal - (float) $order->total_amount);
+        $appliedPromoCode = $invoice?->promotion?->code
+            ?? ((float) ($invoice?->membership_discount ?? 0) > 0 ? $invoice?->membership_level_name : '');
+        $pointsEarned = (int) ($invoice?->points_earned ?? 0);
+        $receiptCode = $order->publicReceiptCode();
+        $qrSvg = $receiptCode ? QrCode::format('svg')->encoding('UTF-8')->size(200)->margin(1)->generate($receiptCode) : null;
+
+        $this->bookingHoldService->release();
+        session()->put('booking.last_receipt', [
+            'signature' => $signature, 'order_id' => $order->id, 'user_id' => Auth::id(),
+            'showtime_id' => $showtime->id, 'seats' => $selectedSeats->all(),
+            'ticket_total' => $ticketTotal, 'combo_total' => $comboTotal,
+            'promo_discount' => $promoDiscount, 'promo_code' => $appliedPromoCode,
+            'points_earned' => $pointsEarned,
+        ]);
+
+        return view('frontend.booking.confirm', [
+            'success' => true, 'message' => 'Thanh toán mô phỏng thành công.', 'demoPayment' => true,
+            'showtime' => $showtime, 'selectedSeats' => $selectedSeats,
+            'ticketTotal' => $ticketTotal, 'comboTotal' => $comboTotal,
+            'grandTotal' => $order->total_amount, 'promoDiscount' => $promoDiscount,
+            'appliedPromoCode' => $appliedPromoCode, 'pointsEarned' => $pointsEarned,
+            'bookingCode' => $receiptCode, 'foodPickupCode' => $order->foodOrders->isNotEmpty() ? $receiptCode : null,
+            'orderId' => $order->id,
+            'qrUrl' => $qrSvg ? 'data:image/svg+xml;base64,'.base64_encode($qrSvg) : null,
         ]);
     }
 }

@@ -11,7 +11,7 @@
     <meta name="description" content="Khám phá combo bắp nước và quà tặng điện ảnh tại TD Cinema Star Shop.">
     <title>Star Shop | TD Cinema</title>
     <link rel="stylesheet" href="{{ asset('assets/css/frontend/movies.css') }}?v={{ filemtime(public_path('assets/css/frontend/movies.css')) }}">
-    <link rel="stylesheet" href="{{ asset('assets/css/frontend/star-shop.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/css/frontend/star-shop.css') }}?v={{ filemtime(public_path('assets/css/frontend/star-shop.css')) }}">
     @include('frontend.partials.header-assets')
 </head>
 <body data-login-error="{{ $errors->has('email') && !session('reset_error') ? '1' : '0' }}"
@@ -57,27 +57,34 @@
                     <span class="shop-eyebrow shop-eyebrow--dark">Danh mục đang bán</span>
                     <h2>Combo & quà tặng nổi bật</h2>
                 </div>
-                <p>{{ $products->count() }} sản phẩm hiện có</p>
+                <p>{{ $products->where('status', 'available')->count() }} sản phẩm đang mở bán</p>
             </div>
 
             <div class="shop-grid">
                 @forelse($products as $product)
-                    @php $image = $productImage($product); @endphp
-                    <article class="shop-card">
+                    @php
+                        $image = $productImage($product);
+                        $saleStatus = $product->saleStatus(($stockAvailableAnywhere[$product->id] ?? false) ? 1 : 0);
+                    @endphp
+                    <article @class(['shop-card', 'shop-card--sold-out' => $saleStatus === 'out_of_stock', 'shop-card--paused' => $saleStatus === 'unavailable'])>
                         <div class="shop-card__media {{ $image ? '' : 'is-fallback' }}">
                             @if($image)
                                 <img src="{{ $image }}" alt="{{ $product->name }}" loading="lazy" onerror="this.hidden=true; this.parentElement.classList.add('is-fallback')">
                             @endif
                             <div class="shop-card__fallback" aria-hidden="true"><span>★</span><b>TD</b></div>
-                            <span class="shop-card__badge">Có tại quầy</span>
+                            <span @class(['shop-card__badge', 'shop-card__badge--empty' => $saleStatus === 'out_of_stock', 'shop-card__badge--paused' => $saleStatus === 'unavailable'])>{{ match($saleStatus) { 'available' => 'Còn hàng', 'out_of_stock' => 'Hết hàng', default => 'Ngưng bán' } }}</span>
                         </div>
                         <div class="shop-card__body">
                             <div class="shop-card__meta">Star Shop</div>
                             <h3>{{ $product->name }}</h3>
                             <p>{{ $product->description ?: 'Combo được chuẩn bị tươi mới tại quầy TD Cinema.' }}</p>
+                            @if($saleStatus === 'out_of_stock')<p class="shop-card__state" role="status">Sản phẩm này đã hết hàng.</p>
+                            @elseif($saleStatus === 'unavailable')<p class="shop-card__state shop-card__state--paused" role="status">Sản phẩm này đã tạm ngưng bán.</p>@endif
                             <div class="shop-card__footer">
                                 <strong>{{ number_format($product->price, 0, ',', '.') }} <small>đ</small></strong>
-                                <a href="{{ route('movies.index', ['status' => 'now_showing']) }}" aria-label="Chọn phim để mua {{ $product->name }}">Chọn phim <span>→</span></a>
+                                @if($saleStatus === 'available')
+                                    <a href="{{ route('movies.index', ['status' => 'now_showing']) }}" aria-label="Chọn phim để mua {{ $product->name }}">Chọn phim <span>→</span></a>
+                                @endif
                             </div>
                         </div>
                     </article>

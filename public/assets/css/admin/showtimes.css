@@ -1,5 +1,5 @@
 /* Source: resources/views/admin/showtimes/index.blade.php */
-.st-wrap { max-width: 1200px; margin: 0 auto; color: #dbeafe; }
+.st-wrap { width: 100%; max-width: 1480px; margin: 0 auto; color: #dbeafe; }
     .st-card { background: #10192b; border: 1px solid #1f2937; border-radius: 14px; padding: 18px; }
     .st-table { width: 100%; border-collapse: collapse; color: #e2e8f0; }
     .st-table th { text-align: left; padding: 12px 14px; font-size: 13px; color: #94a3b8; text-transform: uppercase; letter-spacing: .4px; }
@@ -8,7 +8,7 @@
     .btn-ghost { border: 1px solid #1f2937; padding: 10px 12px; border-radius: 10px; color: #dbeafe; background: #0f172a; }
 
 /* Source: resources/views/admin/showtimes/schedule.blade.php */
-.sc-wrap { max-width: 1100px; margin: 0 auto; color: #dbeafe; }
+.sc-wrap { width: 100%; max-width: 1480px; margin: 0 auto; color: #dbeafe; }
     .sc-filter { display: grid; grid-template-columns: 280px minmax(0, 1fr) auto; align-items: center; gap: 18px; }
     .sc-filter-field { display: flex; align-items: center; gap: 12px; min-width: 0; }
     .sc-filter-field label { flex: none; white-space: nowrap; color: #cbd5e1; font-size: 14px; }

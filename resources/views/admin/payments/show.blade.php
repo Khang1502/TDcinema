@@ -4,19 +4,35 @@
 @section('content')
 @php
     $ticket = $payment->ticket;
-    $customer = $ticket?->user;
+    $foodOrder = $payment->foodOrder;
+    $customer = $ticket?->user ?? $foodOrder?->user;
     $showtime = $ticket?->showtime;
     $money = fn ($value) => number_format((float)$value, abs((float)$value - round((float)$value)) > .001 ? 2 : 0, ',', '.').' ₫';
     $date = fn ($value) => $value ? \Carbon\Carbon::parse($value)->format('d/m/Y H:i') : 'Chưa ghi nhận';
     $tones = ['paid'=>'success', 'refunded'=>'purple', 'failed'=>'danger'];
-    $ticketLabels = ['pending'=>'Chờ xác nhận', 'confirmed'=>'Đã xác nhận', 'used'=>'Đã check-in', 'cancelled'=>'Đã hủy'];
+    $ticketLabels = ['pending'=>'Chờ xác nhận', 'confirmed'=>'Đã xác nhận', 'used'=>'Đã check-in', 'no_show'=>'Không đến', 'cancelled'=>'Đã hủy'];
     $params = array_filter($filters, fn ($value) => $value !== '' && $value !== null);
+    $canAllocate = $allocationSchemaReady && $payment->status === 'paid' && $payment->order_id
+        && $payment->order?->cinema_id && $payment->allocations->isEmpty()
+        && $payment->refundRequests->isEmpty()
+        && in_array(auth()->user()->role, ['admin', 'manager'], true)
+        && ($payment->order->tickets->isNotEmpty() || $payment->order->foodOrders->isNotEmpty());
 @endphp
 <div class="ad-page payment-page">
-    <header class="ad-heading"><div><span class="ad-kicker">TD CINEMA · CHI TIẾT THANH TOÁN</span><h1>Giao dịch #{{ $payment->id }}</h1><p>Thông tin thanh toán và vé liên quan.</p></div><a class="ad-button" href="{{ route('admin.payments.index', $params) }}">@include('admin.partials.icon', ['name'=>'arrow-left', 'size'=>17]) Lịch sử thanh toán</a></header>
+    <header class="ad-heading"><div><span class="ad-kicker">TD CINEMA · CHI TIẾT THANH TOÁN</span><h1>Giao dịch #{{ $payment->id }}</h1><p>{{ $foodOrder && !$ticket ? 'Thông tin thanh toán đơn bắp nước.' : 'Thông tin thanh toán và vé liên quan.' }}</p></div><a class="ad-button" href="{{ route('admin.payments.index', $params) }}">@include('admin.partials.icon', ['name'=>'arrow-left', 'size'=>17]) Lịch sử thanh toán</a></header>
 
     <div class="pay-detail-grid">
         <div class="pay-detail-main">
+            @if($foodOrder && !$ticket)
+            <section class="ad-panel pay-detail-card">
+                <div class="pay-card-heading"><h2>@include('admin.partials.icon', ['name'=>'bag', 'size'=>19]) Đơn bắp nước #{{ $foodOrder->id }}</h2>@if(auth()->user()->hasAdminPermission('food-sales.manage'))<a class="pay-text-link" href="{{ route('admin.food-orders.show', $foodOrder) }}">Xem đơn @include('admin.partials.icon', ['name'=>'external-link', 'size'=>15])</a>@endif</div>
+                <dl class="pay-detail-list">
+                    <div><dt>Mã nhận đồ</dt><dd>{{ $foodOrder->receiptCode() }}</dd></div>
+                    <div><dt>Rạp</dt><dd>{{ $payment->order?->cinema?->name ?? $foodOrder->order?->cinema?->name ?? '—' }}</dd></div>
+                    <div><dt>Sản phẩm</dt><dd>{{ $foodOrder->items->map(fn ($item) => $item->quantity.' × '.$item->displayName())->implode(', ') ?: 'Đơn cũ chưa có dòng hàng' }}</dd></div>
+                </dl>
+            </section>
+            @else
             <section class="ad-panel pay-detail-card">
                 <div class="pay-card-heading"><h2>@include('admin.partials.icon', ['name'=>'ticket', 'size'=>19]) Thông tin vé</h2>@if($ticket && auth()->user()->hasAdminPermission('tickets.manage'))<a class="pay-text-link" href="{{ route('admin.tickets.show', $ticket) }}">Xem vé @include('admin.partials.icon', ['name'=>'external-link', 'size'=>15])</a>@endif</div>
                 <h3 class="pay-movie-title">{{ $showtime?->movie?->title ?? 'Không còn thông tin phim' }}</h3>
@@ -29,6 +45,7 @@
                     <div><dt>Ngày đặt vé</dt><dd>{{ $date($ticket?->booked_at ?? $ticket?->created_at) }}</dd></div>
                 </dl>
             </section>
+            @endif
             <section class="ad-panel pay-detail-card">
                 <div class="pay-card-heading"><h2>@include('admin.partials.icon', ['name'=>'users', 'size'=>19]) Khách hàng</h2>@if($customer && !$customer->trashed() && auth()->user()->hasAdminPermission('users.view'))<a class="pay-text-link" href="{{ route('admin.users.show', $customer) }}">Hồ sơ @include('admin.partials.icon', ['name'=>'external-link', 'size'=>15])</a>@endif</div>
                 <dl class="pay-detail-list"><div><dt>Họ tên</dt><dd>{{ $customer?->name ?? 'Không còn thông tin' }}</dd></div><div><dt>Email</dt><dd>{{ $customer?->email ?? '—' }}</dd></div><div><dt>Số điện thoại</dt><dd>{{ $customer?->phone ?? '—' }}</dd></div><div><dt>Hóa đơn liên quan</dt><dd>{{ $ticket?->invoice?->invoice_code ?? 'Chưa có hóa đơn liên kết với vé này' }}</dd></div></dl>
@@ -48,6 +65,84 @@
             @if($ticket)<a class="ad-button" href="{{ route('admin.payments.export', ['ticket_id'=>$ticket->id]) }}">@include('admin.partials.icon', ['name'=>'download', 'size'=>17]) Xuất giao dịch của vé</a>@endif
         </aside>
     </div>
+
+    @if($payment->allocations->isNotEmpty())
+    <section class="ad-panel pay-history" aria-labelledby="payment-allocation-title">
+        <div class="pay-card-heading"><div><span class="ad-kicker">CHỨNG TỪ ĐỐI SOÁT</span><h2 id="payment-allocation-title">Phân bổ khoản thu</h2></div></div>
+        <p>Mỗi dòng là phần tiền đã thu cho một vé hoặc đơn bắp nước. Chứng từ này không thay đổi tổng giao dịch.</p>
+        <div class="pay-allocation-grid">
+            @foreach($payment->allocations as $share)
+                <div class="pay-allocation-line">
+                    <div><strong>{{ $share->ticket_id ? 'Vé #'.$share->ticket_id : 'Bắp nước #'.$share->food_order_id }}</strong>
+                        @if($share->ticket_id && auth()->user()->hasAdminPermission('tickets.manage'))
+                            <a class="pay-text-link" href="{{ route('admin.tickets.show', $share->ticket_id) }}">Chi tiết vé</a>
+                        @elseif($share->food_order_id && auth()->user()->hasAdminPermission('food-sales.manage'))
+                            <a class="pay-text-link" href="{{ route('admin.food-orders.show', $share->food_order_id) }}">Chi tiết combo</a>
+                        @endif
+                    </div><strong>{{ $money($share->amount) }}</strong>
+                </div>
+            @endforeach
+        </div>
+        <dl class="pay-detail-list pay-allocation-evidence">
+            <div><dt>Tham chiếu chứng từ</dt><dd>{{ $payment->allocations->first()->evidence_reference }}</dd></div>
+            <div><dt>Người đối soát</dt><dd>{{ $payment->allocations->first()->allocator?->name ?? 'Tài khoản đã xóa' }}</dd></div>
+            <div><dt>Thời điểm</dt><dd>{{ $date($payment->allocations->first()->allocated_at) }}</dd></div>
+            <div><dt>Diễn giải</dt><dd>{{ $payment->allocations->first()->evidence_note }}</dd></div>
+        </dl>
+    </section>
+    @elseif($canAllocate)
+    <section class="ad-panel pay-history" aria-labelledby="payment-allocation-title">
+        <div class="pay-card-heading"><div><span class="ad-kicker">ĐỐI SOÁT GIAO DỊCH CŨ</span><h2 id="payment-allocation-title">Phân bổ khoản thu</h2></div></div>
+        <p>Nhập số tiền thực thu cho từng vé và đơn bắp nước theo chứng từ gốc. Tổng các dòng phải đúng {{ $money($payment->amount) }}. Để trống đích không thuộc giao dịch này.</p>
+        <form method="POST" action="{{ route('admin.payments.allocate', $payment) }}" class="pay-allocation-form" data-confirm="Lưu chứng từ phân bổ cho giao dịch #{{ $payment->id }}? Sau khi lưu không thể tự sửa hoặc xóa.">
+            @csrf
+            <div class="pay-allocation-grid">
+                @foreach($payment->order->tickets as $candidate)
+                    <label class="pay-allocation-line" for="share-ticket-{{ $candidate->id }}">
+                        <span><strong>Vé #{{ $candidate->id }} · Ghế {{ $candidate->seat?->seat_row }}{{ $candidate->seat?->seat_number }}</strong><small>{{ $candidate->showtime?->movie?->title ?? 'Phim không còn thông tin' }} · Giá vé {{ $money($candidate->price) }}</small></span>
+                        <input type="hidden" name="lines[{{ $loop->index }}][kind]" value="ticket">
+                        <input type="hidden" name="lines[{{ $loop->index }}][target_id]" value="{{ $candidate->id }}">
+                        <input id="share-ticket-{{ $candidate->id }}" name="lines[{{ $loop->index }}][amount]" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Số tiền (đ)" value="{{ old('lines.'.$loop->index.'.amount') }}">
+                    </label>
+                @endforeach
+                @foreach($payment->order->foodOrders as $candidate)
+                    @php($lineIndex = $payment->order->tickets->count() + $loop->index)
+                    <label class="pay-allocation-line" for="share-food-{{ $candidate->id }}">
+                        <span><strong>Bắp nước #{{ $candidate->id }}</strong><small>Giá trị {{ $money($candidate->total_price) }}</small></span>
+                        <input type="hidden" name="lines[{{ $lineIndex }}][kind]" value="food">
+                        <input type="hidden" name="lines[{{ $lineIndex }}][target_id]" value="{{ $candidate->id }}">
+                        <input id="share-food-{{ $candidate->id }}" name="lines[{{ $lineIndex }}][amount]" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Số tiền (đ)" value="{{ old('lines.'.$lineIndex.'.amount') }}">
+                    </label>
+                @endforeach
+            </div>
+            <div class="pay-allocation-fields">
+                <label>Tham chiếu chứng từ<input name="reference" type="text" maxlength="120" required value="{{ old('reference') }}" placeholder="Mã sao kê / hóa đơn"></label>
+                <label>Diễn giải đối soát<textarea name="note" rows="2" minlength="10" maxlength="500" required placeholder="Nêu căn cứ xác định từng phần tiền">{{ old('note') }}</textarea></label>
+            </div>
+            <button class="ad-button" type="submit">Lưu phân bổ đã đối soát</button>
+        </form>
+    </section>
+    @endif
+
+    @if($payment->refundRequests->whereIn('status', ['approved', 'succeeded'])->isNotEmpty())
+    <section class="ad-panel pay-history" aria-labelledby="payment-refunds-title">
+        <div class="pay-card-heading"><h2 id="payment-refunds-title">Xử lý hoàn tiền</h2></div>
+        @foreach($payment->refundRequests->whereIn('status', ['approved', 'succeeded']) as $refund)
+            <dl class="pay-detail-list">
+                <div><dt>Trạng thái</dt><dd>{{ $refund->hasSettlementEvidence() ? 'Đã hoàn tiền' : ($refund->status === 'succeeded' ? 'Thiếu chứng từ · cần đối soát' : 'Khoản hoàn đã duyệt · chờ xác nhận chi') }}</dd></div>
+                <div><dt>Số tiền hoàn</dt><dd>{{ $money($refund->amount) }}</dd></div>
+                <div><dt>Lý do</dt><dd>{{ $refund->reason }}</dd></div>
+                <div><dt>Người duyệt</dt><dd>{{ $refund->approver?->name ?? 'Tài khoản cũ' }}</dd></div>
+                <div><dt>Ngày duyệt</dt><dd>{{ $date($refund->approved_at) }}</dd></div>
+                @if($refund->hasSettlementEvidence())
+                    <div><dt>Người xác nhận chi</dt><dd>{{ $refund->settler?->name ?? 'Tài khoản cũ' }}</dd></div>
+                    <div><dt>Ngày chi</dt><dd>{{ $date($refund->settled_at) }}</dd></div>
+                    @if($refund->settlement_reference)<div><dt>Chứng từ</dt><dd>{{ $refund->settlement_reference }}</dd></div>@endif
+                @endif
+            </dl>
+        @endforeach
+    </section>
+    @endif
 
     @if($ticket)
     <section class="ad-panel pay-history">

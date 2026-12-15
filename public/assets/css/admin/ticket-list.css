@@ -1,10 +1,31 @@
 .ad-ticket-record .ad-record-actions { align-self: start; flex-direction: column; align-items: stretch; }
+.ticket-lookup{display:grid;gap:18px}
+.ticket-lookup [hidden]{display:none!important}
+.ticket-lookup__heading h2{margin:5px 0 4px;font-size:21px;color:#f3f7fd}
+.ticket-lookup__heading p,.ticket-lookup__form p,.ticket-lookup__camera p{margin:0;color:#9bb8d6;font-size:13px;line-height:1.5}
+.ticket-lookup__form{display:grid;gap:8px;max-width:760px}
+.ticket-lookup__form label{color:#e7f1fb;font-weight:750;font-size:14px}
+.ticket-lookup__field{display:flex;gap:10px;align-items:stretch}
+.ticket-lookup__field input{min-width:0;flex:1;min-height:46px;padding:10px 14px;border:1px solid #385976;border-radius:10px;background:#081a2e;color:#fff;font:inherit}
+.ticket-lookup__field input:focus-visible,.ticket-lookup__camera button:focus-visible{outline:3px solid #f0b55d;outline-offset:2px}
+.ticket-lookup__field button,.ticket-lookup__camera button{min-height:46px}
+.ticket-lookup__error,.ticket-lookup__camera .is-error{color:#ffc0b9!important}
+.ticket-lookup__camera{display:grid;justify-items:start;gap:10px}
+.ticket-lookup__viewfinder{width:min(100%,360px);overflow:hidden;border:1px solid #456884;border-radius:12px;background:#051425}
+.ticket-lookup__viewfinder>div{width:100%}
+.ticket-lookup + .ad-stats{margin-top:18px}
+@container directory (max-width: 510px){.ticket-lookup__field{flex-direction:column}.ticket-lookup__field button{width:100%}}
 .ad-ticket-poster { display: block; flex: none; width: 70px; height: 100px; border: 1px solid #3b5871; border-radius: 8px; background: #20374b; object-fit: cover; }
 .ad-ticket-expiry { display: block; margin-top: 7px; color: #ffb1a6; font-size: 10px; font-weight: 750; }
 .ad-booking-combo { display: block; margin-top: 5px; color: #f2c483; font-size: 10px; font-weight: 700; }
 .ad-ticket-record .ad-record-actions .ad-button { width: 100%; text-align: center; }
 .ad-ticket-record .ad-record-actions form,.ad-ticket-action-status { width: 100%; box-sizing: border-box; }
 .ad-ticket-action-status { display: flex; align-items: center; justify-content: center; min-height: 35px; padding: 8px 10px; border-radius: 9px; font-size: 10px; font-weight: 700; text-align: center; }
+.ad-ticket-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@container directory (max-width: 1050px) {
+    .ad-ticket-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @container directory (max-width: 650px) {
+    .ad-ticket-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .ad-ticket-poster { width: 58px; height: 84px; }
 }

@@ -1,3 +1,4 @@
+<link rel="stylesheet" href="{{ asset('assets/css/frontend/auth-modal.css') }}?v={{ filemtime(public_path('assets/css/frontend/auth-modal.css')) }}">
 <div class="modal-overlay" id="authOverlay" data-registration-error="{{ $errors->registration->any() ? '1' : '0' }}">
     <div class="modal-box" id="loginBox">
         <button class="modal-close" data-close>×</button>
@@ -12,7 +13,7 @@
             @csrf
             <div>
                 <label>Email</label>
-                <input type="email" name="email" value="{{ old('email') }}" placeholder="Nhập email">
+                <input type="email" name="email" value="{{ old('email') }}" placeholder="Nhập email" autocomplete="username">
             </div>
             <div>
                 <label>Mật khẩu</label>
@@ -98,7 +99,7 @@
                 @csrf
                 <div>
                     <label>Email</label>
-                    <input type="email" name="email" placeholder="you@example.com">
+                    <input type="email" name="email" placeholder="you@example.com" autocomplete="email">
                 </div>
                 <button type="submit" class="btn btn-primary auth-submit">Gửi liên kết</button>
                 <div class="auth-actions" style="justify-content:center; gap:4px; margin-top:8px;">
@@ -107,16 +108,20 @@
             </form>
         </div>
         <div id="forgotSuccess" class="auth-success hidden">
-            <img src="{{ asset('assets/images/membership/benefit.png') }}" alt="Quên mật khẩu"
+            <img src="{{ asset('assets/images/membership/benefit.png') }}" alt="" aria-hidden="true"
                  onerror="this.style.display='none'">
-            <div class="modal-title" style="margin-top:8px;">Quên mật khẩu?</div>
+            <h2 class="modal-title">Quên mật khẩu?</h2>
             @if(session('reset_link'))
-                <div class="msg">Máy chủ email chưa kết nối. Bạn có thể đặt lại mật khẩu cho <strong id="resetEmailTxt"></strong> ngay tại đây.</div>
-                <a href="{{ session('reset_link') }}" class="btn btn-primary auth-submit">Đặt lại mật khẩu ngay</a>
+                <p class="msg">Máy chủ email chưa kết nối. Bạn có thể đặt lại mật khẩu cho <strong id="resetEmailTxt"></strong> ngay tại đây.</p>
             @else
-                <div class="msg">Email khôi phục mật khẩu đã được gửi thành công tới <strong id="resetEmailTxt"></strong>.</div>
+                <p class="msg">Email khôi phục mật khẩu đã được gửi thành công tới <strong id="resetEmailTxt"></strong>.</p>
             @endif
-            <button type="button" class="btn btn-primary auth-submit" id="closeForgotSuccess">Đóng</button>
+            <div class="auth-success__actions">
+                @if(session('reset_link'))
+                    <a href="{{ session('reset_link') }}" class="btn btn-primary auth-submit">Đặt lại mật khẩu ngay</a>
+                @endif
+                <button type="button" class="btn auth-submit auth-submit--secondary" id="closeForgotSuccess">Đóng</button>
+            </div>
         </div>
     </div>
 </div>

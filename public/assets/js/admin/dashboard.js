@@ -39,9 +39,13 @@
                 const value = max * Number(tick.dataset.axisFraction);
                 tick.textContent = metric === 'revenue' ? axisFormat(value) : format.format(value);
             });
-            bars.forEach(bar => bar.firstElementChild.style.setProperty('--db-bar-height', Number(bar.dataset[metric])/max*100+'%'));
+            bars.forEach(bar => {
+                const value = Number(bar.dataset[metric]);
+                bar.firstElementChild.style.setProperty('--db-bar-height', Math.abs(value)/max*100+'%');
+                bar.classList.toggle('is-negative', metric === 'revenue' && value < 0);
+            });
             const empty = chart.querySelector('[data-chart-empty]');
-            empty.hidden = total > 0;
+            empty.hidden = bars.some(bar => Number(bar.dataset[metric]) !== 0);
             empty.querySelector('p').textContent = metric === 'revenue' ? 'Chưa có doanh thu trong kỳ này.' : 'Chưa có vé đã thanh toán trong kỳ này.';
             if (selected) point(selected);
         });

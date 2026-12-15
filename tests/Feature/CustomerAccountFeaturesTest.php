@@ -124,6 +124,8 @@ class CustomerAccountFeaturesTest extends TestCase
             'pickup_code' => 'FPOP01', 'total_price' => 35000, 'status' => 'completed']);
         FoodOrder::create(['user_id' => $user->id, 'ticket_id' => $ticket->id,
             'pickup_code' => 'FPOP02', 'total_price' => 35000, 'status' => 'completed', 'fulfilled_at' => now()]);
+        $legacyFood = FoodOrder::create(['user_id' => $user->id, 'ticket_id' => $ticket->id,
+            'pickup_code' => null, 'total_price' => 35000, 'status' => 'completed']);
         FoodOrder::create(['user_id' => $user->id, 'ticket_id' => $ticket->id,
             'pickup_code' => 'FCANCEL', 'total_price' => 35000, 'status' => 'cancelled']);
 
@@ -132,7 +134,12 @@ class CustomerAccountFeaturesTest extends TestCase
         preg_match('/data-food-orders="([^"]*)"/', $response->getContent(), $matches);
         $this->assertNotEmpty($matches);
         $orders = json_decode(html_entity_decode($matches[1], ENT_QUOTES), true, 512, JSON_THROW_ON_ERROR);
-        $this->assertSame(['FPOP01', 'FPOP02'], array_column($orders, 'code'));
-        $this->assertSame([false, true], array_column($orders, 'received'));
+        $this->assertSame(['FPOP01', 'FPOP02', '#'.$legacyFood->id], array_column($orders, 'code'));
+        $this->assertSame([false, true, false], array_column($orders, 'received'));
+        foreach ($orders as $order) {
+            $this->assertStringStartsWith('data:image/svg+xml;base64,', $order['qr']);
+            $this->assertStringContainsString('<svg', base64_decode(substr($order['qr'], strlen('data:image/svg+xml;base64,'))));
+        }
+        $this->assertNotSame($orders[0]['qr'], $orders[1]['qr']);
     }
 }

@@ -11,9 +11,9 @@ class CinemasRoomsSeatsSeeder extends Seeder
 {
     public function run(): void
     {
-        Seat::truncate();
-        Room::truncate();
-        Cinema::truncate();
+        if (Cinema::exists() || Room::exists() || Seat::exists()) {
+            return;
+        }
 
         $cinema = Cinema::create([
             'name'   => 'TD Cinema Cao Lỗ',

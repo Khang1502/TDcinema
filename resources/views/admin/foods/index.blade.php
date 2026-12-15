@@ -26,8 +26,7 @@
             <div>
                 <select name="status" class="svc-select">
                     <option value="">Trạng thái: Tất cả</option>
-                    <option value="available" {{ $filters['status']==='available' ? 'selected' : '' }}>Hiện có</option>
-                    <option value="unavailable" {{ $filters['status']==='unavailable' ? 'selected' : '' }}>Ngừng cung cấp</option>
+                    @include('admin.foods._status-options', ['selectedStatus' => $filters['status']])
                 </select>
             </div>
             <div class="flex items-center gap-2">
@@ -70,12 +69,19 @@
                 <div class="text-slate-200 font-semibold">{{ number_format($item->price, 0, ',', '.') }} VND</div>
                 <div>
                     @php
-                        $badgeClass = $item->status === 'available' ? 'badge-available' : 'badge-unavailable';
-                        $badgeText = $item->status === 'available' ? 'Hiện có' : 'Ngừng cung cấp';
+                        $badgeClass = match ($item->status) { 'available' => 'badge-available', 'out_of_stock' => 'badge-out-of-stock', default => 'badge-unavailable' };
+                        $badgeText = \App\Models\FoodItem::SALE_STATUS_LABELS[$item->status] ?? 'Ngưng bán';
                     @endphp
                     <span class="badge {{ $badgeClass }}">{{ $badgeText }}</span>
+                    @if($item->is_hidden)<span class="badge badge-unavailable">Đang ẩn</span>@endif
                 </div>
                 <div class="svc-actions">
+                    @if($item->status === 'unavailable')
+                        <form method="POST" action="{{ route('admin.foods.visibility', $item) }}">
+                            @csrf @method('PATCH')
+                            <button type="submit" class="svc-btn" title="{{ $item->is_hidden ? 'Hiện sản phẩm' : 'Ẩn sản phẩm' }}">{{ $item->is_hidden ? 'Hiện' : 'Ẩn' }}</button>
+                        </form>
+                    @endif
                     <a href="{{ route('admin.foods.edit', $item) }}" class="svc-btn" title="Chỉnh sửa">@include('admin.partials.icon', ['name'=>'pencil', 'size'=>18])</a>
                     <form method="POST" action="{{ route('admin.foods.destroy', $item) }}" data-confirm="Xóa mục này?">
                         @csrf

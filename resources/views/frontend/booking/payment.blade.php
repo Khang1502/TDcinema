@@ -28,6 +28,7 @@
       data-earn-unit="{{ $membershipSettings->earn_unit }}"
       data-membership-enabled="{{ $membershipSettings->is_enabled ? 'true' : 'false' }}"
       data-applied-code="{{ $appliedPromo?->code ?? '' }}"
+      data-applied-stack="{{ $appliedPromo?->stack_with_membership ? 'true' : 'false' }}"
       data-promo-discount="{{ $promoDiscount }}"
       data-currency-suffix=" đ"
       data-msg-enter-code="Vui lòng nhập mã."
@@ -63,7 +64,7 @@
                         <span class="promotion-icon" aria-hidden="true">%</span>
                         <div><h2 id="promotionTitle">Chọn ưu đãi cho đơn của bạn</h2><p>Chạm “Áp dụng” để giảm tiền ngay. Mỗi đơn sử dụng một mã.</p></div>
                     </div>
-                    @if($memberDiscount > 0)<p class="membership-payment-note">Quyền lợi {{ $memberLevel->name }}: giảm {{ number_format($memberDiscount,0,',','.') }} đ tự động. Khi chọn mã khuyến mãi, mức giảm của mã sẽ thay thế ưu đãi theo hạng.</p>@endif
+                    @if($memberDiscount > 0)<p class="membership-payment-note">Quyền lợi {{ $memberLevel->name }}: giảm {{ number_format($memberDiscount,0,',','.') }} đ tự động. Mã có ghi “Cộng dồn” sẽ giảm thêm trên số tiền còn lại; các mã khác thay thế ưu đãi hạng.</p>@endif
                     <form id="promoForm" class="promo-code-form">
                         <label for="promoCode">Bạn có mã khuyến mãi?</label>
                         <div class="promo-input-group">
@@ -75,7 +76,7 @@
                     <p id="promoFeedback" class="promo-feedback" role="status" aria-live="polite" hidden></p>
                     <div id="appliedVoucher" class="applied-voucher" @if(!$appliedPromo) hidden @endif>
                         <span class="applied-voucher-check" aria-hidden="true">✓</span>
-                        <div><strong id="appliedPromoName">{{ $appliedPromo?->name }}</strong><span><b id="appliedPromoCode">{{ $appliedPromo?->code }}</b> · Giảm <b id="appliedPromoDiscount">{{ number_format($promoDiscount, 0, ',', '.') }} đ</b></span></div>
+                        <div><strong id="appliedPromoName">{{ $appliedPromo?->name }}</strong><span><b id="appliedPromoCode">{{ $appliedPromo?->code }}</b> · Tổng giảm <b id="appliedPromoDiscount">{{ number_format($promoDiscount, 0, ',', '.') }} đ</b></span></div>
                         <button type="button" id="removePromo" aria-label="Bỏ mã khuyến mãi đang áp dụng">Bỏ mã</button>
                     </div>
                     <details class="voucher-picker" open>
@@ -85,7 +86,7 @@
                             @forelse(($availablePromos ?? collect()) as $promo)
                                 <div class="voucher-card" data-promo-search="{{ $promo->name }} {{ $promo->code }}">
                                     <div class="voucher-value"><small>GIẢM</small><strong>{{ $promo->discount_label }}</strong></div>
-                                    <div class="voucher-info">@if($loop->first)<span class="voucher-best">Tiết kiệm nhất cho đơn này</span>@endif<h3>{{ $promo->name }}</h3><code>{{ $promo->code }}</code><p>Hạn dùng {{ $promo->end_date->format('d/m/Y') }}</p><p class="voucher-saving">Giảm {{ number_format($promo->discountFor($grandTotal), 0, ',', '.') }} đ cho đơn này</p></div>
+                                    <div class="voucher-info">@if($loop->first)<span class="voucher-best">Được đề xuất</span>@endif<h3>{{ $promo->name }}</h3><code>{{ $promo->code }}</code><p>Hạn dùng {{ $promo->end_date->format('d/m/Y') }}@if($promo->stack_with_membership) · Cộng dồn ưu đãi hạng @endif</p><p class="voucher-saving">{{ $promo->stack_with_membership ? 'Giảm thêm' : 'Giảm' }} {{ number_format($promo->discountForOrder($grandTotal, $memberDiscount), 0, ',', '.') }} đ cho đơn này</p></div>
                                     <button type="button" class="voucher-use" data-code="{{ $promo->code }}">Áp dụng</button>
                                 </div>
                             @empty
@@ -96,7 +97,7 @@
                     </details>
                     <div class="stars-card">
                         <span class="stars-icon" aria-hidden="true">★</span>
-                        <div><strong>Điểm thành viên Stars <b>{{ number_format(auth()->user()->points ?? 0, 0, ',', '.') }}</b></strong><p>Stars dùng để xét cấp bậc. Quyền lợi giảm giá theo hạng được áp dụng tự động khi không dùng mã.</p></div>
+                        <div><strong>Stars khả dụng <b>{{ number_format(auth()->user()->points ?? 0, 0, ',', '.') }}</b></strong><p>{{ number_format(auth()->user()->tierScore(), 0, ',', '.') }} điểm xét hạng. Quyền lợi hạng được áp dụng khi không dùng mã hoặc khi mã cho phép cộng dồn.</p></div>
                         <a href="{{ route('customer.membership') }}#member-benefits" target="_blank" rel="noopener">Xem quyền lợi <span aria-hidden="true">↗</span></a>
                     </div>
                 </section>
@@ -133,7 +134,7 @@
                         <div class="summary-meta">{{ $movie->format ?? '2D Phụ Đề' }} – <span class="badge">{{ $ageBadge }}</span></div>
                     </div>
                 </div>
-                <div class="summary-meta summary-meta-strong">{{ $showtime->room->cinema->name ?? '-' }} - {{ strtoupper($showtime->room->name ?? '-') }}</div>
+                <div class="summary-meta summary-meta-strong">{{ $showtime->room->cinema->name ?? '-' }} - {{ $showtime->room->name ?? '-' }}</div>
                 <div class="summary-meta">Suất: <strong>{{ $startTime }}</strong> - {{ $startDate }}</div>
                 <div class="summary-meta">Ghế: {{ $selectedSeats->isNotEmpty() ? $selectedSeats->implode(', ') : 'Chưa chọn ghế' }}</div>
 
@@ -142,10 +143,10 @@
                 @if($comboTotal > 0)
                     <div class="row"><span>Combo</span><span id="comboTotal">{{ number_format($comboTotal, 0, ',', '.') }} đ</span></div>
                 @endif
-                <div class="row promo-row" id="promoRow"><span><span id="summaryDiscountLabel">{{ $appliedPromo ? 'Khuyến mãi' : 'Ưu đãi thành viên' }}</span> <b id="summaryPromoCode"></b></span><span id="promoValue">-{{ number_format($promoDiscount, 0, ',', '.') }} đ</span></div>
-                @if($membershipSettings->is_enabled)<p class="membership-points-preview">Hoàn tất đơn này, bạn nhận <b id="pointsEstimate">{{ floor(max(0,$grandTotal - $promoDiscount) / max(1,$membershipSettings->earn_unit)) }}</b> Stars.</p>@endif
+                <div class="row promo-row" id="promoRow"><span><span id="summaryDiscountLabel">{{ $appliedPromo ? ($appliedPromo->stack_with_membership ? 'Ưu đãi hạng + mã' : 'Khuyến mãi') : 'Ưu đãi thành viên' }}</span> <b id="summaryPromoCode"></b></span><span id="promoValue">-{{ number_format($promoDiscount, 0, ',', '.') }} đ</span></div>
+                @if($membershipSettings->is_enabled)<p class="membership-points-preview">Hoàn tất đơn này, bạn nhận <b id="pointsEstimate">{{ floor($amountDue / max(1,$membershipSettings->earn_unit)) }}</b> Stars.</p>@endif
                 <div class="divider"></div>
-                <div class="total"><span>Tổng thanh toán</span><span id="grandTotal">{{ number_format(max(0, $grandTotal - $promoDiscount), 0, ',', '.') }} đ</span></div>
+                <div class="total"><span>Tổng thanh toán</span><span id="grandTotal">{{ number_format($amountDue, 0, ',', '.') }} đ</span></div>
                 <form id="payForm" method="POST" action="{{ route('booking.payment.process', $showtime) }}">
                     @csrf
                     <input type="hidden" name="seats" id="paySeats" value="{{ $selectedSeats->implode(',') }}">
@@ -153,6 +154,7 @@
                     <input type="hidden" name="promo_code" id="payPromo" value="{{ $appliedPromo?->code }}">
                     <input type="hidden" name="payment_method" id="payMethod" value="">
                     <input type="hidden" name="total" id="payTotal" value="{{ $grandTotal }}">
+                    <input type="hidden" name="quoted_amount" id="payQuotedAmount" value="{{ $amountDue }}">
                     <div class="actions">
                         <a href="{{ route('booking.combo', $showtime) }}" class="btn-action ghost">Quay lại</a>
                         <button type="button" class="btn-action primary" id="btnPay" disabled>Thanh toán</button>
@@ -169,7 +171,7 @@
             <div class="row-line"><span>Phim</span><strong>{{ $movie->title }}</strong></div>
             <div class="row-line"><span>Định dạng</span><span>{{ $movie->format ?? '2D Phụ Đề' }} – {{ $ageBadge }}</span></div>
             <div class="row-line"><span>Rạp</span><span>{{ $showtime->room->cinema->name ?? '-' }}</span></div>
-            <div class="row-line"><span>Phòng</span><span>{{ strtoupper($showtime->room->name ?? '-') }}</span></div>
+            <div class="row-line"><span>Phòng</span><span>{{ $showtime->room->name ?? '-' }}</span></div>
             <div class="row-line"><span>Suất</span><span>{{ $startTime }} - {{ $startDate }}</span></div>
             <div class="row-line"><span>Ghế</span><span id="modalSeats">{{ $selectedSeats->implode(', ') ?: 'N/A' }}</span></div>
             <div class="divider"></div>

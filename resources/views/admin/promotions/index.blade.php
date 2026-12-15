@@ -22,22 +22,22 @@
     <div class="member-gift-admin-top"><span>@include('admin.partials.icon',['name'=>'gift','size'=>16]) TD STARS</span><span class="promo-admin-status {{ $state }}">{{ ['active'=>'Đang áp dụng','upcoming'=>'Sắp diễn ra','expired'=>'Hết hạn / đã tắt','exhausted'=>'Hết lượt'][$state] }}</span></div>
     @if($image=$promotion->imageUrl())<img src="{{ $image }}" alt="{{ $promotion->name }}" loading="lazy">@endif
     <strong class="member-gift-admin-value">Giảm {{ $promotion->discount_label }}</strong><h2>{{ $promotion->name }}</h2><code>{{ $promotion->code }}</code>
-    <div class="member-gift-admin-condition">{{ $promotion->min_member_points ? 'Từ '.number_format($promotion->min_member_points,0,',','.').' Stars' : 'Dành cho mọi thành viên' }}</div>
-    <p>{{ $promotion->start_date->format('d/m/Y') }} – {{ $promotion->end_date->format('d/m/Y') }}</p><p>{{ $promotion->usage_limit === null ? 'Không giới hạn lượt' : 'Còn '.number_format($promotion->usage_limit).' lượt' }}</p>
+    <div class="member-gift-admin-condition">{{ $promotion->min_member_points ? 'Từ '.number_format($promotion->min_member_points,0,',','.').' Stars' : 'Dành cho mọi thành viên' }} · Ưu tiên {{ $promotion->priority }}@if($promotion->stack_with_membership) · Cộng dồn ưu đãi hạng @endif</div>
+    <p>{{ $promotion->start_date->format('d/m/Y') }} – {{ $promotion->end_date->format('d/m/Y') }}</p><p>{{ $promotion->usage_limit === null ? 'Không giới hạn lượt' : 'Còn '.number_format($promotion->usage_limit).' lượt' }}</p><p>Ngân sách: {{ $promotion->budget_limit_amount === null ? 'Không giới hạn' : number_format(max(0, $promotion->budget_limit_amount - $promotion->budget_spent_amount), 0, ',', '.').' đ còn lại' }}</p>
     <div class="promo-admin-actions"><a class="promo-admin-button" href="{{ route($prefix.'.edit', $promotion) }}">Chỉnh sửa quà</a><form method="POST" action="{{ route($prefix.'.destroy', $promotion) }}" data-confirm="Xóa quà tặng thành viên này?">@csrf @method('DELETE')<button class="promo-admin-button danger" type="submit">Xóa</button></form></div>
 </article>
 @empty<div class="promo-admin-empty">Chưa có quà thành viên phù hợp. Thêm voucher mới hoặc thử bộ lọc khác.</div>@endforelse
 </div>
 @else
 <div class="promo-admin-list">
-<div class="promo-admin-row promo-admin-row--header"><span>Khuyến mãi</span><span>Mức giảm</span><span>Thời gian áp dụng</span><span>Lượt còn lại</span><span>Hành động</span></div>
+<div class="promo-admin-row promo-admin-row--header"><span>Khuyến mãi</span><span>Mức giảm</span><span>Thời gian áp dụng</span><span>Lượt / ngân sách</span><span>Hành động</span></div>
 @forelse($promotions as $promotion)
 @php $state = $promotion->display_status; @endphp
 <article class="promo-admin-row" data-promotion-id="{{ $promotion->id }}">
-<div class="promo-admin-identity">@if($image=$promotion->imageUrl())<img src="{{ $image }}" alt="{{ $promotion->name }}" loading="lazy">@else<span class="promo-admin-image-placeholder">%</span>@endif<div><h2>{{ $promotion->name }}</h2><code>{{ $promotion->code }}</code><span class="promo-admin-status {{ $state }}">{{ ['active'=>'Đang áp dụng','upcoming'=>'Sắp diễn ra','expired'=>'Hết hạn / đã tắt','exhausted'=>'Hết lượt'][$state] }}</span></div></div>
+<div class="promo-admin-identity">@if($image=$promotion->imageUrl())<img src="{{ $image }}" alt="{{ $promotion->name }}" loading="lazy">@else<span class="promo-admin-image-placeholder">%</span>@endif<div><h2>{{ $promotion->name }}</h2><code>{{ $promotion->code }}</code><span class="promo-admin-status {{ $state }}">{{ ['active'=>'Đang áp dụng','upcoming'=>'Sắp diễn ra','expired'=>'Hết hạn / đã tắt','exhausted'=>'Hết lượt'][$state] }}</span><small>Ưu tiên {{ $promotion->priority }}@if($promotion->stack_with_membership) · Cộng dồn ưu đãi hạng @endif</small></div></div>
 <div class="promo-admin-amount"><small>Mức giảm</small><strong>{{ $promotion->discount_label }}</strong></div>
 <div class="promo-admin-dates"><small>Thời gian</small><span>{{ $promotion->start_date->format('d/m/Y') }}</span><span>đến {{ $promotion->end_date->format('d/m/Y') }}</span></div>
-<div class="promo-admin-limit"><small>Lượt còn lại</small><strong>{{ $promotion->usage_limit === null ? 'Không giới hạn' : number_format($promotion->usage_limit) }}</strong></div>
+<div class="promo-admin-limit"><small>Lượt còn lại</small><strong>{{ $promotion->usage_limit === null ? 'Không giới hạn' : number_format($promotion->usage_limit) }}</strong><small>Ngân sách còn lại: {{ $promotion->budget_limit_amount === null ? 'Không giới hạn' : number_format(max(0, $promotion->budget_limit_amount - $promotion->budget_spent_amount), 0, ',', '.').' đ' }}</small></div>
 <div class="promo-admin-actions"><a class="promo-admin-button" href="{{ route($prefix.'.edit', $promotion) }}">Chỉnh sửa</a><form method="POST" action="{{ route($prefix.'.destroy', $promotion) }}" data-confirm="Xóa khuyến mãi này?">@csrf @method('DELETE')<button class="promo-admin-button danger" type="submit">Xóa</button></form></div>
 </article>
 @empty<div class="promo-admin-empty">Chưa có khuyến mãi phù hợp. Thêm mã mới hoặc thử bộ lọc khác.</div>@endforelse

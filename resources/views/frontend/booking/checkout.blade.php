@@ -149,7 +149,7 @@
             <div class="summary-movie">
                 <div></div>
                 <div style="display:flex;flex-direction:column;gap:4px;">
-                    <div class="summary-genre" style="font-weight:700;color:#1f2937;">{{ $showtime->room->cinema->name ?? '-' }} - {{ strtoupper($showtime->room->name ?? '-') }}</div>
+                    <div class="summary-genre" style="font-weight:700;color:#1f2937;">{{ $showtime->room->cinema->name ?? '-' }} - {{ $showtime->room->name ?? '-' }}</div>
                     <div class="summary-meta">Suất: <strong>{{ Carbon::parse($showtime->start_time)->format('H:i') }}</strong> - {{ Carbon::parse($showtime->start_time)->translatedFormat('l, d/m/Y') }}</div>
                 </div>
             </div>

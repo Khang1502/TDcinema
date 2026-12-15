@@ -1,4 +1,11 @@
-<x-app-layout>
+@php
+    $accountTitle = match ($section) {
+        'notifications' => 'Thông báo của tôi',
+        'gifts' => 'Quà tặng thành viên',
+        default => 'Chính sách & hỗ trợ',
+    };
+@endphp
+<x-app-layout :page-title="$accountTitle">
     @push('styles')
         <link rel="stylesheet" href="{{ asset('assets/css/frontend/profile.css') }}?v={{ filemtime(public_path('assets/css/frontend/profile.css')) }}">
     @endpush

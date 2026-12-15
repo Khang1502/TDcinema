@@ -47,6 +47,7 @@
         <div>
             <label class="block text-sm text-slate-300 mb-1">Số lượt sử dụng còn lại</label>
             <input type="number" name="usage_limit" min="0" value="{{ old('usage_limit', $promotion->usage_limit ?? '') }}" class="promo-input" placeholder="Bỏ trống nếu không giới hạn">
+            @isset($promotion)<input type="hidden" name="usage_limit_original" value="{{ old('usage_limit_original', $promotion->usage_limit ?? '') }}">@endisset
         </div>
         <div>
             <label class="block text-sm text-slate-300 mb-1">Trạng thái</label>
@@ -55,6 +56,16 @@
                 <option value="expired" {{ old('status', $promotion->status ?? 'active') === 'expired' ? 'selected' : '' }}>Tắt khuyến mãi</option>
             </select>
         </div>
+    </div>
+    <div class="grid md:grid-cols-3 gap-4">
+        <div><label class="block text-sm text-slate-300 mb-1" for="promo-minimum">Đơn tối thiểu (đ)</label><input id="promo-minimum" type="number" name="minimum_order_amount" min="0" max="100000000" value="{{ old('minimum_order_amount', $promotion->minimum_order_amount ?? 0) }}" class="promo-input"><p class="text-xs text-slate-500 mt-1">Nhập 0 nếu không giới hạn.</p></div>
+        <div><label class="block text-sm text-slate-300 mb-1" for="promo-cap">Giảm tối đa (đ)</label><input id="promo-cap" type="number" name="maximum_discount_amount" min="1" max="100000000" value="{{ old('maximum_discount_amount', $promotion->maximum_discount_amount ?? '') }}" class="promo-input" placeholder="Không giới hạn"><p class="text-xs text-slate-500 mt-1">Để trống nếu không giới hạn.</p></div>
+        <div><label class="block text-sm text-slate-300 mb-1" for="promo-cinema">Rạp áp dụng</label><select id="promo-cinema" name="cinema_id" class="promo-select"><option value="">Tất cả rạp</option>@foreach($cinemas as $cinema)<option value="{{ $cinema->id }}" @selected((string) old('cinema_id', $promotion->cinema_id ?? '') === (string) $cinema->id)>{{ $cinema->name }}</option>@endforeach</select></div>
+    </div>
+    <div><label class="block text-sm text-slate-300 mb-1" for="promo-budget">Ngân sách chiến dịch (đ)</label><input id="promo-budget" type="number" name="budget_limit_amount" min="1" max="1000000000000" value="{{ old('budget_limit_amount', $promotion->budget_limit_amount ?? '') }}" class="promo-input" placeholder="Không giới hạn"><p class="text-xs text-slate-500 mt-1">Đã dùng: {{ number_format($promotion->budget_spent_amount ?? 0, 0, ',', '.') }} đ. Để trống nếu không giới hạn. Giảm giá đã dùng sẽ không được hoàn lại vào ngân sách khi hoàn vé.</p>@error('budget_limit_amount')<p class="text-red-400 text-sm mt-1">{{ $message }}</p>@enderror</div>
+    <div class="grid md:grid-cols-2 gap-4">
+        <div><label class="block text-sm text-slate-300 mb-1" for="promo-priority">Mức ưu tiên</label><input id="promo-priority" type="number" name="priority" min="0" max="9999" value="{{ old('priority', $promotion->priority ?? 0) }}" class="promo-input"><p class="text-xs text-slate-500 mt-1">Số lớn hơn được đề xuất trước khi chọn mã.</p></div>
+        <div><label class="block text-sm text-slate-300 mb-1">Quy tắc cộng dồn</label><input type="hidden" name="stack_with_membership" value="0"><label class="text-sm text-slate-300"><input type="checkbox" name="stack_with_membership" value="1" @checked(old('stack_with_membership', $promotion->stack_with_membership ?? false))> Cộng dồn với ưu đãi hạng thành viên</label><p class="text-xs text-slate-500 mt-1">Khi bật, ưu đãi hạng trừ trước; mã giảm tiếp trên số tiền còn lại. Mỗi đơn chỉ dùng một mã.</p></div>
     </div>
     <div class="grid md:grid-cols-2 gap-4 promo-image-manager" data-promo-image-manager>
         <div>
