@@ -33,7 +33,7 @@
                                     @unless($readAt)<span class="unread-dot" aria-label="Chưa đọc"></span>@endunless
                                 </article>
                             @empty
-                                <div class="account-empty"><strong>Chưa có thông báo mới</strong><p>Khi bạn đặt vé hoặc có suất chiếu sắp tới, thông tin sẽ xuất hiện tại đây.</p></div>
+                                <div class="account-empty"><strong>Chưa có thông báo mới</strong><p>Thông báo sẽ xuất hiện trong vòng 2 giờ trước giờ chiếu.</p></div>
                             @endforelse
                         </div>
                     @elseif($section === 'gifts')

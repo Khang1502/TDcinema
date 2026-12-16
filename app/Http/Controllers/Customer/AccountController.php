@@ -13,9 +13,12 @@ class AccountController extends Controller
 {
     public function notifications(Request $request): View
     {
+        $now = now();
         $upcomingTickets = Ticket::with(['showtime.movie', 'showtime.room.cinema', 'seat'])
             ->where('user_id', $request->user()->id)
-            ->whereHas('showtime', fn ($query) => $query->where('start_time', '>=', now()))
+            ->whereHas('showtime', fn ($query) => $query
+                ->where('start_time', '>', $now)
+                ->where('start_time', '<=', $now->copy()->addHours(2)))
             ->whereNotIn('status', ['cancelled'])
             ->latest('booked_at')
             ->take(6)

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\{Cinema, FoodOrder, Movie, Room, Seat, Showtime, Ticket, User};
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -39,6 +40,59 @@ class CustomerAccountFeaturesTest extends TestCase
         $this->actingAs($user)->post('/account/notifications/read')
             ->assertRedirect('/account/notifications')
             ->assertSessionHas('account.notifications_read_at');
+    }
+
+    public function test_showtime_reminders_only_appear_within_two_hours_before_start(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-17 12:00:00'));
+
+        try {
+            $user = User::factory()->create(['role' => 'customer', 'email_verified_at' => now()]);
+            $cinema = Cinema::create(['name' => 'TD Cinema Test', 'address' => 'Test', 'city' => 'HCM']);
+            $room = Room::create(['cinema_id' => $cinema->id, 'name' => 'Phòng 1', 'type' => '2D']);
+            $movie = Movie::create(['title' => 'Phim nhắc lịch', 'duration' => 90, 'status' => 'now_showing']);
+            $seat = Seat::create(['room_id' => $room->id, 'seat_row' => 'A', 'seat_number' => 1]);
+
+            $tickets = [];
+            foreach ([
+                'started' => now()->subSecond(),
+                'at_start' => now(),
+                'within_window' => now()->addMinutes(90),
+                'at_two_hours' => now()->addHours(2),
+                'too_early' => now()->addHours(2)->addSecond(),
+            ] as $key => $start) {
+                $showtime = Showtime::create([
+                    'movie_id' => $movie->id,
+                    'room_id' => $room->id,
+                    'start_time' => $start,
+                    'end_time' => $start->copy()->addMinutes(90),
+                    'base_price' => 80000,
+                    'status' => 'active',
+                ]);
+                $tickets[$key] = Ticket::create([
+                    'user_id' => $user->id,
+                    'showtime_id' => $showtime->id,
+                    'seat_id' => $seat->id,
+                    'price' => 80000,
+                    'status' => 'confirmed',
+                    'booked_at' => now(),
+                ]);
+            }
+
+            $expectedIds = [$tickets['within_window']->id, $tickets['at_two_hours']->id];
+            sort($expectedIds);
+
+            $this->actingAs($user)->get(route('customer.notifications'))
+                ->assertOk()
+                ->assertViewHas('upcomingTickets', function ($upcomingTickets) use ($expectedIds) {
+                    $actualIds = $upcomingTickets->modelKeys();
+                    sort($actualIds);
+
+                    return $actualIds === $expectedIds;
+                });
+        } finally {
+            $this->travelBack();
+        }
     }
 
     public function test_ticket_history_uses_compact_vietnamese_pagination(): void
