@@ -60,9 +60,8 @@ Trong **Thành viên & quyền lợi → Nội dung & tích điểm**, quản tr
 
 ## Tài liệu
 
-- [Bán vé và bắp nước tại quầy](docs/counter-sales.md)
-- [Nguồn ảnh phương thức thanh toán](docs/payment-method-logos.md)
+Tài liệu hướng dẫn, khảo sát và minh chứng thử nghiệm của máy phát triển được lưu riêng tại `D:\hướng dẫn\TDcinema`; chúng không cần thiết để chạy ứng dụng.
 
-Kho Git có mã nguồn, tài liệu, bản build giao diện hiện tại và ảnh công khai của phim, rạp, khuyến mãi trong `storage/app/public`. Sau khi clone, chạy `php artisan storage:link` để các ảnh này hiển thị qua `/storage`.
+Kho Git có mã nguồn, bản build giao diện hiện tại và ảnh công khai của phim, rạp, khuyến mãi trong `storage/app/public`. Sau khi clone, chạy `php artisan storage:link` để các ảnh này hiển thị qua `/storage`.
 
 `.env`, thư viện cài đặt, log, cache, cơ sở dữ liệu cục bộ và mã QR của vé đã phát hành được loại khỏi Git. Các ảnh hoặc tệp tải lên sau này cần được kiểm tra trước khi thêm vào Git; không đưa dữ liệu khách hàng hoặc khóa truy cập lên kho công khai.
