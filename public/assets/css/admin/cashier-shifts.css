@@ -3,8 +3,8 @@
 .shift-page .ad-heading p{font-size:13px;max-width:620px}
 .shift-page .ad-button{min-height:44px;font-size:13px;padding:10px 16px}
 .shift-page .ad-panel{margin-bottom:20px}
-.shift-page__layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.85fr);gap:20px;align-items:start}
-.shift-page__layout .ad-panel{height:100%}
+.shift-page__layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.85fr);gap:20px;align-items:start;margin-bottom:20px}
+.shift-page__layout .ad-panel{height:100%;margin-bottom:0}
 .shift-page__title{display:flex;align-items:center;gap:15px;min-width:0}
 .shift-page__title>div{min-width:0}
 .shift-page__icon{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:13px;background:#173653;border:1px solid #2c5677;color:#9bd4ff}
@@ -75,5 +75,5 @@
 .shift-page__activity span{color:#a9bfd7;font-size:12px}
 @media(max-width:980px){.shift-page__layout{grid-template-columns:1fr}.shift-page__layout .ad-panel{height:auto}.shift-page__figures{grid-template-columns:repeat(2,minmax(0,1fr))}.shift-page__current .shift-page__form{grid-template-columns:1fr}}
 @media(max-width:980px){.shift-page__schedule-grid,.shift-page__activity-grid{grid-template-columns:1fr}}
-@media(max-width:600px){.shift-page .ad-heading{align-items:stretch}.shift-page .ad-actions{width:100%}.shift-page .ad-actions .ad-button{flex:1}.shift-page__head{align-items:flex-start}.shift-page__figures{grid-template-columns:1fr}.shift-page__form .ad-button{width:100%}.shift-page__layout{gap:0}.shift-page__assigned{flex-direction:column;gap:5px}.shift-page__assigned strong{text-align:left}}
+@media(max-width:600px){.shift-page .ad-heading{align-items:stretch}.shift-page .ad-actions{width:100%}.shift-page .ad-actions .ad-button{flex:1}.shift-page__head{align-items:flex-start}.shift-page__figures{grid-template-columns:1fr}.shift-page__form .ad-button{width:100%}.shift-page__assigned{flex-direction:column;gap:5px}.shift-page__assigned strong{text-align:left}}
 @media(max-width:600px){.shift-page__assignment{align-items:flex-start;flex-direction:column}.shift-page__time-row{grid-template-columns:1fr}}
