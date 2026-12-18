@@ -22,4 +22,9 @@ class FoodFulfillment extends Model
     {
         return $this->belongsTo(FoodOrderItem::class, 'food_order_item_id');
     }
+
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
+    }
 }

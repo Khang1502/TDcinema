@@ -11,7 +11,7 @@ return [
             'label' => 'Manager admin',
             'description' => 'Quản lý nội dung, lịch chiếu, vận hành và báo cáo.',
             'permissions' => [
-                'dashboard.view', 'reports.view', 'payments.manage', 'payment-methods.manage', 'tickets.manage', 'movies.manage',
+                'dashboard.view', 'reports.view', 'payments.manage', 'payment-methods.manage', 'tickets.manage', 'cashier-shifts.manage', 'movies.manage',
                 'showtimes.manage', 'cinemas.manage', 'rooms.manage', 'seats.manage',
                 'promotions.manage', 'foods.manage', 'food-sales.manage', 'users.view', 'banners.manage', 'cinema-corner.manage', 'membership.manage', 'footer.manage', 'header.manage', 'gifts.manage',
             ],
@@ -28,6 +28,7 @@ return [
         'payments.manage' => 'Lịch sử thanh toán: tra cứu và xuất giao dịch',
         'payment-methods.manage' => 'Cấu hình phương thức thanh toán',
         'tickets.manage' => 'Quản lý vé & check-in',
+        'cashier-shifts.manage' => 'Phân lịch ca thu ngân cho nhân viên',
         'movies.manage' => 'Quản lý phim & thể loại',
         'banners.manage' => 'Quản lý banner',
         'footer.manage' => 'Quản lý nội dung footer',

@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{CashierShift, Cinema, FoodItem, Movie, Order, Payment, RefundRequest, Room, Seat, Showtime, Ticket, User};
+use App\Models\{CashierShift, CashierShiftAssignment, Cinema, FoodItem, Movie, Order, Payment, RefundRequest, Room, Seat, Showtime, Ticket, User};
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -89,6 +89,8 @@ class CashierShiftTest extends TestCase
     {
         $cinema = Cinema::create(['name' => 'Rạp nhập tiền đầu ca', 'address' => '1 Test', 'city' => 'HCM']);
         $cashier = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
+        $assignment = CashierShiftAssignment::create(['cinema_id' => $cinema->id, 'staff_id' => $cashier->id,
+            'shift_date' => now()->toDateString(), 'start_time' => '08:00', 'end_time' => '22:00']);
         $this->actingAs($cashier);
 
         $this->get(route('admin.cashier-shifts.index'))->assertOk()
@@ -96,14 +98,14 @@ class CashierShiftTest extends TestCase
             ->assertDontSee('name="opening_cash" type="text" inputmode="numeric" placeholder="0" value="0"', false);
 
         foreach (['00', '0100000'] as $amount) {
-            $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => $amount])
+            $this->post(route('admin.cashier-shifts.open'), ['assignment_id' => $assignment->id, 'opening_cash' => $amount])
                 ->assertSessionHasErrors('opening_cash', 'Nhập giá tiền đầu ca thất bại: giá trị không được bắt đầu bằng số 0.');
             $this->assertDatabaseCount('cashier_shifts', 0);
         }
         $this->get(route('admin.cashier-shifts.index'))->assertOk()
             ->assertSee('Nhập giá tiền đầu ca thất bại: giá trị không được bắt đầu bằng số 0.');
 
-        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => '0'])->assertSessionHas('success');
+        $this->post(route('admin.cashier-shifts.open'), ['assignment_id' => $assignment->id, 'opening_cash' => '0'])->assertSessionHas('success');
         $this->assertEquals(0, CashierShift::firstOrFail()->opening_cash);
     }
 
@@ -111,12 +113,14 @@ class CashierShiftTest extends TestCase
     {
         $cinema = Cinema::create(['name' => 'Rạp thu ngân', 'address' => '1 Test', 'city' => 'HCM']);
         $cashier = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
+        $assignment = CashierShiftAssignment::create(['cinema_id' => $cinema->id, 'staff_id' => $cashier->id,
+            'shift_date' => now()->toDateString(), 'start_time' => '08:00', 'end_time' => '22:00']);
         $product = FoodItem::create(['name' => 'Bắp ca', 'price' => 35000, 'status' => 'available']);
         $sale = ['sale_token' => (string) Str::uuid(), 'items' => [$product->id => 1], 'cash_received' => 50000];
         $this->actingAs($cashier)->post(route('admin.food-orders.store'), $sale)->assertSessionHasErrors('shift');
         $this->assertDatabaseCount('orders', 0);
 
-        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 100000])->assertRedirect();
+        $this->post(route('admin.cashier-shifts.open'), ['assignment_id' => $assignment->id, 'opening_cash' => 100000])->assertRedirect();
         $shift = CashierShift::firstOrFail();
         $this->assertSame($cashier->id, $shift->cashier_id);
         $this->post(route('admin.food-orders.store'), $sale)->assertRedirect();

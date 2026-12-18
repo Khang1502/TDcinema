@@ -14,4 +14,14 @@ class TicketCheckin extends Model
     {
         return $this->belongsTo(User::class, 'checked_in_by')->withTrashed();
     }
+
+    public function ticket()
+    {
+        return $this->belongsTo(Ticket::class);
+    }
+
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
+    }
 }

@@ -41,15 +41,6 @@ html::-webkit-scrollbar-corner,
 .counter-sale__heading > p:last-child { margin: 0; color: #9eb3ce; font-size: 14px; }
 .counter-sale__errors { margin-bottom: 20px; padding: 14px 18px; border: 1px solid #9b3e4f; border-radius: 12px; background: #431d2b; color: #ffd5dc; }
 .counter-sale form { display: grid; gap: 16px; }
-.counter-sale-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; border: 0; }
-.counter-sale-modes legend { margin-bottom: 10px; color: #cfe4f8; font-size: 14px; font-weight: 750; }
-.counter-sale-modes label { display: flex; align-items: flex-start; gap: 12px; min-height: 84px; padding: 15px 17px; border: 1px solid #35536f; border-radius: 14px; background: #10243b; cursor: pointer; }
-.counter-sale-modes label:has(input:checked) { border-color: #67b8ef; background: #173858; box-shadow: inset 0 0 0 1px #67b8ef; }
-.counter-sale-modes label:focus-within { outline: 2px solid #80c9ff; outline-offset: 2px; }
-.counter-sale-modes input { width: 20px; height: 20px; margin: 3px 0 0; accent-color: #6bc2ff; flex: none; }
-.counter-sale-modes span { display: grid; gap: 5px; }
-.counter-sale-modes strong { color: #f2f8ff; font-size: 15px; }
-.counter-sale-modes small { color: #a9c2dc; font-size: 12px; line-height: 1.5; }
 .counter-sale__section { padding: 23px 26px 26px; border: 1px solid #263a57; border-radius: 18px; background: #111e33; box-shadow: 0 12px 30px #02081720; min-width: 0; }
 .counter-sale__section-head, .counter-sale__section-title { display: flex; align-items: flex-start; gap: 14px; }
 .counter-sale__section-head { margin-bottom: 20px; }
@@ -278,7 +269,6 @@ html::-webkit-scrollbar-corner,
     .counter-sale__footer > div { justify-content: flex-end; }
 }
 @media (max-width: 520px) {
-    .counter-sale-modes { grid-template-columns: 1fr; }
     .counter-showtime-fields, .counter-customer-choices, .counter-guest-registration__fields, .counter-payment-choices, .counter-transfer { grid-template-columns: 1fr; }
     .counter-showtime-summary { grid-template-columns: 85px minmax(0, 1fr); gap: 0 14px; padding: 14px; }
     .counter-showtime-summary__poster { grid-row: 1; width: 85px; height: 124px; }

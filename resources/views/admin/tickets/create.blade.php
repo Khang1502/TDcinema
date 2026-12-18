@@ -13,14 +13,12 @@
     $transferReady = $transferMethod?->transferReady() ?? false;
     $transferBankInvalid = $transferMethod?->bank_bin && !\App\Support\VietQrBankDirectory::supports($transferMethod->bank_bin);
     $initialPaymentMethod = old('payment_method', $cashMethod ? 'cash' : ($transferReady ? 'bank_transfer' : 'cash'));
-    $foodModeAvailable = auth()->user()->hasAdminPermission('food-sales.manage') && ($cashMethod || $transferReady);
-    $initialSaleMode = $foodModeAvailable && old('sale_mode', request('sale_mode')) === 'food' ? 'food' : 'tickets';
 @endphp
 <div class="counter-sale">
     <header class="counter-sale__heading">
         <p class="counter-sale__eyebrow">BÁN HÀNG TẠI QUẦY</p>
-        <h1 data-counter-heading>{{ $initialSaleMode === 'food' ? 'Bán bắp nước tại quầy' : 'Bán vé tại quầy' }}</h1>
-        <p data-counter-intro>{{ $initialSaleMode === 'food' ? 'Chọn khách hàng, bắp nước và cách thanh toán trong cùng màn hình bán hàng.' : 'Chọn suất chiếu, ghế ngồi, khách hàng và cách thanh toán để hoàn tất giao dịch.' }}</p>
+        <h1>Bán vé tại quầy</h1>
+        <p>Chọn suất chiếu, ghế ngồi, khách hàng và cách thanh toán để hoàn tất giao dịch.</p>
     </header>
 
     <div class="counter-sale__shift-status" role="status">
@@ -41,10 +39,8 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ route($initialSaleMode === 'food' ? 'admin.food-orders.store' : 'admin.tickets.store') }}" data-counter-form
-          data-ticket-sale-url="{{ route('admin.tickets.store') }}"
+    <form method="POST" action="{{ route('admin.tickets.store') }}" data-counter-form
           data-max-food-quantity="{{ config('booking_limits.quantity_per_food_item') }}"
-          @if($foodModeAvailable) data-food-only-url="{{ route('admin.food-orders.store') }}" @endif
           data-max-seats="{{ config('booking_limits.seats_per_order') }}"
           data-shift-cinema-id="{{ $activeShift?->cinema_id }}"
           data-create-url="{{ route('admin.tickets.create') }}"
@@ -57,15 +53,7 @@
         <input type="hidden" name="sale_token" value="{{ $saleToken }}">
         <input type="hidden" name="quoted_amount" value="" data-counter-quoted-amount>
 
-        @if($foodModeAvailable)
-            <fieldset class="counter-sale-modes" aria-label="Chọn nội dung giỏ hàng">
-                <legend>Giỏ hàng tại quầy</legend>
-                <label><input type="radio" name="sale_mode" value="tickets" @checked($initialSaleMode === 'tickets')><span><strong>Vé + bắp nước</strong><small>Bán vé, có thể thêm combo hoặc bắp nước.</small></span></label>
-                <label><input type="radio" name="sale_mode" value="food" @checked($initialSaleMode === 'food')><span><strong>Chỉ bắp nước</strong><small>Bán riêng cho khách lẻ hoặc thành viên, thanh toán tiền mặt hoặc chuyển khoản.</small></span></label>
-            </fieldset>
-        @endif
-
-        <section class="counter-sale__section" aria-labelledby="counter-showtime-title" data-counter-ticket-section @if($initialSaleMode === 'food') hidden @endif>
+        <section class="counter-sale__section" aria-labelledby="counter-showtime-title">
             <div class="counter-sale__section-head">
                 <span class="counter-sale__step">01</span>
                 <div>
@@ -152,7 +140,7 @@
             @endif
         </section>
 
-        <section class="counter-sale__section" aria-labelledby="counter-seats-title" data-seat-section data-counter-ticket-section @if($initialSaleMode === 'food') hidden @endif>
+        <section class="counter-sale__section" aria-labelledby="counter-seats-title" data-seat-section>
             <div class="counter-sale__section-head counter-sale__section-head--split">
                 <div class="counter-sale__section-title">
                     <span class="counter-sale__step">02</span>
@@ -218,7 +206,7 @@
 
         <section class="counter-sale__section" aria-labelledby="counter-customer-title">
             <div class="counter-sale__section-head">
-                    <span class="counter-sale__step">{{ $initialSaleMode === 'food' ? '01' : '03' }}</span>
+                    <span class="counter-sale__step">03</span>
                 <div>
                     <h2 id="counter-customer-title">Khách hàng</h2>
                     <p>Chọn khách vãng lai hoặc tìm tài khoản thành viên.</p>
@@ -228,7 +216,7 @@
                 <label class="counter-customer-choice">
                     <input type="radio" name="customer_type" value="guest" @checked($initialCustomerType !== 'member')>
                     <span class="counter-customer-choice__mark" aria-hidden="true"></span>
-                    <span><strong>1. Khách vãng lai</strong><small data-counter-guest-description>{{ $initialSaleMode === 'food' ? 'Bán bắp nước không cần tài khoản' : 'Bán vé không cần tài khoản' }}</small></span>
+                    <span><strong>1. Khách vãng lai</strong><small>Bán vé không cần tài khoản</small></span>
                 </label>
                 <label class="counter-customer-choice">
                     <input type="radio" name="customer_type" value="member" @checked($initialCustomerType === 'member')>
@@ -283,10 +271,10 @@
         <section class="counter-sale__section" aria-labelledby="counter-food-title">
             <div class="counter-sale__section-head counter-sale__section-head--split">
                 <div class="counter-sale__section-title">
-                    <span class="counter-sale__step">{{ $initialSaleMode === 'food' ? '02' : '04' }}</span>
+                    <span class="counter-sale__step">04</span>
                     <div>
-                        <h2 id="counter-food-title"><span data-counter-food-heading>Combo / bắp nước</span> <small data-counter-food-optional @if($initialSaleMode === 'food') hidden @endif>(tùy chọn)</small></h2>
-                        <p data-counter-food-description>{{ $initialSaleMode === 'food' ? 'Chọn ít nhất một sản phẩm, tối đa '.config('booking_limits.quantity_per_food_item').' phần mỗi loại.' : 'Chọn tối đa '.config('booking_limits.quantity_per_food_item').' phần mỗi loại nếu khách muốn mua cùng vé. Để 0 nếu không mua.' }}</p>
+                        <h2 id="counter-food-title">Combo / bắp nước <small>(tùy chọn)</small></h2>
+                        <p>Chọn tối đa {{ config('booking_limits.quantity_per_food_item') }} phần mỗi loại nếu khách muốn mua cùng vé. Để 0 nếu không mua.</p>
                     </div>
                 </div>
                 <span class="counter-food-total">Tiền bắp nước: <strong data-counter-food-total>0đ</strong></span>
@@ -301,7 +289,7 @@
                             @endif
                             <div class="counter-food-card__body">
                                 <strong>{{ $product->name }}</strong>
-                                <span data-food-unit-price>{{ $initialSaleMode === 'food' ? rtrim(rtrim(number_format($product->price, 2, ',', '.'), '0'), ',') : number_format($product->price, 0, ',', '.') }}đ / phần</span>
+                                <span data-food-unit-price>{{ number_format($product->price, 0, ',', '.') }}đ / phần</span>
                                 @if($saleStatus === 'out_of_stock')<span class="counter-food-card__stock-empty">Sản phẩm này đã hết hàng{{ $product->status === 'available' ? ' tại rạp đang trực' : '' }}.</span>
                                 @elseif($saleStatus === 'unavailable')<span class="counter-food-card__paused">Sản phẩm này đã tạm ngưng bán.</span>
                                 @else <span class="counter-food-card__available">Còn hàng</span> @endif
@@ -326,21 +314,21 @@
 
         <section class="counter-sale__section" aria-labelledby="counter-cash-title">
             <div class="counter-sale__section-head">
-                <span class="counter-sale__step">{{ $initialSaleMode === 'food' ? '03' : '05' }}</span>
+                <span class="counter-sale__step">05</span>
                 <div><h2 id="counter-cash-title">Thanh toán tại quầy</h2><p data-counter-payment-description>Kiểm tra số tiền sau ưu đãi, rồi chọn tiền mặt hoặc chuyển khoản.</p></div>
             </div>
             <div class="counter-payment-breakdown" aria-label="Chi tiết tiền cần thu">
                 <div class="counter-payment-breakdown__heading">
                     <strong>Tạm tính đơn hàng</strong>
-                    <span data-counter-cart-description>{{ $initialSaleMode === 'food' ? 'Các sản phẩm đã chọn' : 'Vé và bắp nước đã chọn' }}</span>
+                    <span>Vé và bắp nước đã chọn</span>
                 </div>
-                <div class="counter-payment-breakdown__row" data-counter-ticket-total-line @if($initialSaleMode === 'food') hidden @endif><span>Tạm tính vé</span><strong data-counter-seat-subtotal>0đ</strong></div>
+                <div class="counter-payment-breakdown__row"><span>Tạm tính vé</span><strong data-counter-seat-subtotal>0đ</strong></div>
                 <div class="counter-payment-breakdown__row"><span>Tạm tính bắp nước</span><strong data-counter-food-subtotal>0đ</strong></div>
                 <div class="counter-payment-breakdown__row counter-payment-breakdown__subtotal"><span>Cộng tạm tính</span><strong data-counter-subtotal>0đ</strong></div>
                 <div class="counter-payment-breakdown__row counter-payment-breakdown__discount" data-counter-discount-line hidden>
                     <span data-counter-discount-label>Ưu đãi</span><strong data-counter-discount>−0đ</strong>
                 </div>
-                <div class="counter-payment-breakdown__row counter-payment-breakdown__due"><span data-counter-due-label>{{ $initialSaleMode === 'food' ? 'Tổng cần thu' : 'Sau khi trừ ưu đãi' }}</span><strong data-counter-grand-total>0đ</strong></div>
+                <div class="counter-payment-breakdown__row counter-payment-breakdown__due"><span>Sau khi trừ ưu đãi</span><strong data-counter-grand-total>0đ</strong></div>
             </div>
             <div class="counter-payment-choices" role="radiogroup" aria-label="Phương thức thanh toán">
                 <label class="counter-payment-choice">
@@ -375,7 +363,7 @@
                  @if($transferReady) data-qr-template="{{ \App\Support\BankTransferQr::imageUrl($transferMethod, 1, $saleToken) }}" @endif>
                     <div class="counter-transfer__qr-wrap">
                         <img data-counter-transfer-qr alt="VietQR chuyển khoản thanh toán tại quầy" width="230" height="260">
-                        <p data-counter-transfer-empty>{{ $initialSaleMode === 'food' ? 'Chọn bắp nước để hiển thị QR với đúng số tiền cần thanh toán.' : 'Chọn ghế để hiển thị QR với đúng số tiền cần thanh toán.' }}</p>
+                        <p data-counter-transfer-empty>Chọn ghế để hiển thị QR với đúng số tiền cần thanh toán.</p>
                         <p data-counter-transfer-fractional hidden>Đơn có phần lẻ dưới 1 đ nên chưa thể tạo QR đúng số tiền. Hãy chọn tiền mặt.</p>
                         <p data-counter-transfer-error hidden>Không tải được QR. Hãy kiểm tra kết nối và thử lại.</p>
                     </div>
@@ -397,10 +385,10 @@
         </section>
 
         <footer class="counter-sale__footer">
-            <p class="counter-sale__footer-note" data-counter-footer-note>{{ $initialSaleMode === 'food' ? 'Giá, ưu đãi và tồn kho bắp nước được kiểm tra lại khi xác nhận. Thu ngân cần kiểm tra giao dịch chuyển khoản thực tế.' : 'Giá và ưu đãi được xác minh lại khi xác nhận. Thu ngân cần kiểm tra giao dịch chuyển khoản thực tế trước khi tạo vé.' }}</p>
+            <p class="counter-sale__footer-note">Giá và ưu đãi được xác minh lại khi xác nhận. Thu ngân cần kiểm tra giao dịch chuyển khoản thực tế trước khi tạo vé.</p>
             <div>
-                <a href="{{ route($initialSaleMode === 'food' ? 'admin.food-orders.index' : 'admin.tickets.index') }}" class="counter-sale__cancel" data-counter-cancel data-ticket-url="{{ route('admin.tickets.index') }}" data-food-url="{{ route('admin.food-orders.index') }}">Hủy</a>
-                <button type="submit" data-counter-submit @disabled(!$activeShift || (!$cashMethod && !$transferReady))>{{ $initialSaleMode === 'food' ? 'Xác nhận đã thu tiền và tạo đơn bắp nước' : 'Xác nhận đã thu tiền và tạo vé' }}</button>
+                <a href="{{ route('admin.tickets.index') }}" class="counter-sale__cancel">Hủy</a>
+                <button type="submit" data-counter-submit @disabled(!$activeShift || (!$cashMethod && !$transferReady))>Xác nhận đã thu tiền và tạo vé</button>
             </div>
         </footer>
     </form>

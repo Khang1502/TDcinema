@@ -25,7 +25,7 @@
             <h1>Quản lý bắp nước</h1>
             <p>Quản lý đơn online và tại quầy, đối chiếu mã nhận đồ rồi xác nhận khi giao cho khách.</p>
         </div>
-        <a class="ad-button primary" href="{{ auth()->user()->hasAdminPermission('tickets.manage') ? route('admin.tickets.create', ['sale_mode' => 'food']) : route('admin.food-orders.create') }}">
+        <a class="ad-button primary" href="{{ route('admin.food-orders.create') }}">
             @include('admin.partials.icon', ['name' => 'plus', 'size' => 17]) Bán tại quầy
         </a>
     </header>

@@ -112,6 +112,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('cashier-shifts', [\App\Http\Controllers\Admin\CashierShiftController::class, 'index'])->name('cashier-shifts.index');
         Route::post('cashier-shifts/open', [\App\Http\Controllers\Admin\CashierShiftController::class, 'open'])->name('cashier-shifts.open');
         Route::post('cashier-shifts/{shift}/close', [\App\Http\Controllers\Admin\CashierShiftController::class, 'close'])->name('cashier-shifts.close');
+        Route::get('cashier-shifts/{shift}', \App\Http\Controllers\Admin\CashierShiftReportController::class)
+            ->middleware('admin.permission:cashier-shifts.manage')->name('cashier-shifts.show');
+        Route::middleware('admin.permission:cashier-shifts.manage')->group(function () {
+            Route::post('cashier-shifts/assignments', [\App\Http\Controllers\Admin\CashierShiftAssignmentController::class, 'store'])->name('cashier-shifts.assignments.store');
+            Route::put('cashier-shifts/assignments/{assignment}', [\App\Http\Controllers\Admin\CashierShiftAssignmentController::class, 'update'])->name('cashier-shifts.assignments.update');
+            Route::delete('cashier-shifts/assignments/{assignment}', [\App\Http\Controllers\Admin\CashierShiftAssignmentController::class, 'destroy'])->name('cashier-shifts.assignments.destroy');
+        });
         Route::prefix('payment-methods')->name('payment-methods.')->middleware('admin.permission:payment-methods.manage')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\PaymentMethodController::class, 'index'])->name('index');
             Route::put('counter-transfer', [\App\Http\Controllers\Admin\PaymentMethodController::class, 'updateCounterTransfer'])->name('counter-transfer.update');

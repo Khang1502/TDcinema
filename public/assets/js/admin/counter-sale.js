@@ -3,8 +3,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!form) return;
     const maxSeats = Number(form.dataset.maxSeats || 8);
     const preferredCinemaId = form.dataset.shiftCinemaId || '';
-    const saleModeInputs = [...form.querySelectorAll('input[name="sale_mode"]')];
-    const isFoodOnly = () => saleModeInputs.some(input => input.value === 'food' && input.checked);
 
     const filters = Object.fromEntries(
         ['movie', 'cinema', 'room', 'date', 'showtime'].map(key => [key, form.querySelector(`[data-filter="${key}"]`)])
@@ -284,10 +282,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
         const submit = form.querySelector('[data-counter-submit]');
-        if (submit) submit.textContent = isFoodOnly() ? (isComplimentary ? 'Xác nhận đơn bắp nước 0 đ'
-            : (isTransfer ? 'Xác nhận đã nhận chuyển khoản và tạo đơn bắp nước' : 'Xác nhận đã thu tiền và tạo đơn bắp nước'))
-            : (isComplimentary ? 'Xác nhận đơn 0 đ và tạo vé'
-                : (isTransfer ? 'Xác nhận đã nhận chuyển khoản và tạo vé' : 'Xác nhận đã thu tiền và tạo vé'));
+        if (submit) submit.textContent = isComplimentary ? 'Xác nhận đơn 0 đ và tạo vé'
+            : (isTransfer ? 'Xác nhận đã nhận chuyển khoản và tạo vé' : 'Xác nhận đã thu tiền và tạo vé');
     }
     paymentMethods.forEach(input => input.addEventListener('change', () => { updatePayment(); syncSaleSubmit(); }));
     transferQr?.addEventListener('error', () => {
@@ -365,7 +361,7 @@ document.addEventListener('DOMContentLoaded', () => {
             promotion.type === 'percent' ? basis * promotion.value / 100 : promotion.value));
     }
     function updateGrandTotal() {
-        const ticketSubtotal = isFoodOnly() ? 0 : seatTotal;
+        const ticketSubtotal = seatTotal;
         const subtotal = ticketSubtotal + foodTotal;
         form.querySelector('[data-counter-seat-subtotal]').textContent = money(ticketSubtotal);
         form.querySelector('[data-counter-food-subtotal]').textContent = money(foodTotal);
@@ -377,7 +373,7 @@ document.addEventListener('DOMContentLoaded', () => {
         promotionInputs.forEach(input => {
             const item = promotions.find(promo => promo.code === input.value);
             input.disabled = !!item && (subtotal < Number(item.minimum_order_amount || 0)
-                || (item.cinema_id && String(item.cinema_id) !== String(isFoodOnly() ? preferredCinemaId : filters.cinema.value))
+                || (item.cinema_id && String(item.cinema_id) !== String(filters.cinema.value))
                 || (item.budget_limit_amount !== null
                     && Number(item.budget_spent_amount || 0) + estimatedPromoDiscount(item, subtotal, tierDiscount) > Number(item.budget_limit_amount)));
             input.closest('label')?.classList.toggle('is-unavailable', input.disabled);
@@ -423,7 +419,7 @@ document.addEventListener('DOMContentLoaded', () => {
     updateSeats();
     function updateFood() {
         const foodTotalCents = foodInputs.reduce((sum, input) => {
-            const unitCents = isFoodOnly() ? Number(input.dataset.priceCents) : Number(input.dataset.price) * 100;
+            const unitCents = Number(input.dataset.price) * 100;
             const label = input.closest('.counter-food-card')?.querySelector('[data-food-unit-price]');
             if (label) label.textContent = `${money(unitCents / 100)} / phần`;
             return sum + Math.max(0, Number(input.value) || 0) * unitCents;
@@ -463,13 +459,6 @@ document.addEventListener('DOMContentLoaded', () => {
     function syncSaleSubmit() {
         const submit = form.querySelector('[data-counter-submit]');
         if (!submit) return;
-        if (isFoodOnly()) {
-            submit.disabled = !preferredCinemaId || !paymentMethods.some(input => !input.disabled)
-                || (selectedPaymentMethod() === 'bank_transfer' && transferHasFraction)
-                || registrationPending || (guestRadio.checked && registrationToggle.checked)
-                || (memberRadio.checked && (!memberId.value || memberPricingStatus !== 'ready'));
-            return;
-        }
         submit.disabled = !preferredCinemaId || !paymentMethods.some(input => !input.disabled)
             || (selectedPaymentMethod() === 'bank_transfer' && transferHasFraction)
             || registrationPending || (guestRadio.checked && registrationToggle.checked)
@@ -612,10 +601,10 @@ document.addEventListener('DOMContentLoaded', () => {
         promotionList.replaceChildren();
         const tierText = membershipBenefit?.discount_percent > 0
             ? `Tự động giảm ${membershipBenefit.discount_percent}% theo hạng ${membershipBenefit.level}.`
-            : (isFoodOnly() ? 'Thanh toán theo giá bắp nước hiện tại.' : 'Thanh toán theo giá vé và combo hiện tại.');
+            : 'Thanh toán theo giá vé và combo hiện tại.';
         promotionList.append(promotionChoice('', 'Không dùng mã khuyến mãi', tierText));
         promotions.forEach(promotion => {
-            if (promotion.cinema_id && String(promotion.cinema_id) !== String(isFoodOnly() ? preferredCinemaId : filters.cinema.value)) return;
+            if (promotion.cinema_id && String(promotion.cinema_id) !== String(filters.cinema.value)) return;
             promotionList.append(promotionChoice(promotion.code, promotion.name,
                 `${promotion.code} · Hạn ${promotion.end_date}${promotion.stack_with_membership ? ' · Cộng dồn ưu đãi hạng' : ''}${promotion.minimum_order_amount ? ' · Đơn từ '+money(promotion.minimum_order_amount) : ''}${promotion.maximum_discount_amount ? ' · Giảm tối đa '+money(promotion.maximum_discount_amount) : ''}${promotion.budget_limit_amount !== null ? ' · Ngân sách còn '+money(Math.max(0, promotion.budget_limit_amount - promotion.budget_spent_amount)) : ''}${promotion.description ? ' · '+promotion.description : ''}`,
                 `Giảm ${promotion.discount_label}`));
@@ -645,7 +634,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const url = new URL(form.dataset.memberPromotionsUrl, window.location.href);
             url.searchParams.set('user_id', userId);
             const showtimeId = form.querySelector('input[name="showtime_id"]')?.value;
-            if (showtimeId && !isFoodOnly()) url.searchParams.set('showtime_id', showtimeId);
+            if (showtimeId) url.searchParams.set('showtime_id', showtimeId);
             const response = await fetch(url, { signal: controller.signal,
                 headers: { Accept: 'application/json' }, credentials: 'same-origin' });
             if (!response.ok) throw new Error('Unable to load promotions');
@@ -782,50 +771,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (memberRadio.checked && memberId.value) loadPromotions(memberId.value, form.dataset.initialPromoCode);
 
-    const ticketSections = [...form.querySelectorAll('[data-counter-ticket-section]')];
-    const ticketSeatDisabled = new Map(seatInputs.map(input => [input, input.disabled]));
-    const showtimeIdInput = form.querySelector('input[name="showtime_id"]');
-    function applySaleMode() {
-        const foodOnly = isFoodOnly();
-        form.action = foodOnly ? form.dataset.foodOnlyUrl : form.dataset.ticketSaleUrl;
-        ticketSections.forEach(section => { section.hidden = foodOnly; });
-        seatInputs.forEach(input => { input.disabled = foodOnly || ticketSeatDisabled.get(input); });
-        if (showtimeIdInput) showtimeIdInput.disabled = foodOnly;
-        if (transferMethodInput) transferMethodInput.disabled = !transferAvailable;
-        form.querySelector('[data-counter-food-optional]').hidden = foodOnly;
-        form.querySelector('[data-counter-ticket-total-line]').hidden = foodOnly;
-        form.querySelector('[data-counter-payment-description]').textContent = 'Kiểm tra số tiền sau ưu đãi, rồi chọn tiền mặt hoặc chuyển khoản.';
-        form.querySelector('[data-counter-transfer-empty]').textContent = foodOnly
-            ? 'Chọn bắp nước để hiển thị QR với đúng số tiền cần thanh toán.'
-            : 'Chọn ghế để hiển thị QR với đúng số tiền cần thanh toán.';
-        form.querySelector('[data-counter-cart-description]').textContent = foodOnly ? 'Các sản phẩm đã chọn' : 'Vé và bắp nước đã chọn';
-        form.querySelector('[data-counter-guest-description]').textContent = foodOnly
-            ? 'Bán bắp nước không cần tài khoản'
-            : 'Bán vé không cần tài khoản';
-        form.querySelector('[data-counter-due-label]').textContent = foodOnly ? 'Tổng cần thu' : 'Sau khi trừ ưu đãi';
-        const cancel = form.querySelector('[data-counter-cancel]');
-        cancel.href = foodOnly ? cancel.dataset.foodUrl : cancel.dataset.ticketUrl;
-        document.querySelector('[data-counter-heading]').textContent = foodOnly ? 'Bán bắp nước tại quầy' : 'Bán vé tại quầy';
-        document.querySelector('[data-counter-intro]').textContent = foodOnly
-            ? 'Chọn khách hàng, bắp nước và cách thanh toán trong cùng màn hình bán hàng.'
-            : 'Chọn suất chiếu, ghế ngồi, khách hàng và cách thanh toán để hoàn tất giao dịch.';
-        form.querySelector('[data-counter-food-description]').textContent = foodOnly
-            ? `Chọn ít nhất một sản phẩm, tối đa ${form.dataset.maxFoodQuantity} phần mỗi loại.`
-            : `Chọn tối đa ${form.dataset.maxFoodQuantity} phần mỗi loại nếu khách muốn mua cùng vé. Để 0 nếu không mua.`;
-        form.querySelector('[data-counter-footer-note]').textContent = foodOnly
-            ? 'Giá, ưu đãi và tồn kho bắp nước được kiểm tra lại khi xác nhận. Thu ngân cần kiểm tra giao dịch chuyển khoản thực tế.'
-            : 'Giá và ưu đãi được xác minh lại khi xác nhận. Thu ngân cần kiểm tra giao dịch chuyển khoản thực tế trước khi tạo vé.';
-        form.querySelector('#counter-customer-title').closest('section').querySelector('.counter-sale__step').textContent = foodOnly ? '01' : '03';
-        form.querySelector('#counter-food-title').closest('section').querySelector('.counter-sale__step').textContent = foodOnly ? '02' : '04';
-        form.querySelector('#counter-cash-title').closest('section').querySelector('.counter-sale__step').textContent = foodOnly ? '03' : '05';
-        updateFood();
-        updateSeats();
-        updatePayment();
-        syncSaleSubmit();
-    }
-    saleModeInputs.forEach(input => input.addEventListener('change', applySaleMode));
-    if (saleModeInputs.length) applySaleMode();
-
     form.addEventListener('submit', event => {
         if (registrationPending) {
             event.preventDefault();
@@ -849,13 +794,7 @@ document.addEventListener('DOMContentLoaded', () => {
             setStatus('Đang kiểm tra ưu đãi của thành viên. Vui lòng đợi hoàn tất.', true);
             return;
         }
-        if (isFoodOnly()) {
-            if (!foodInputs.some(input => Number(input.value) > 0)) {
-                event.preventDefault();
-                window.alert('Vui lòng chọn ít nhất một sản phẩm.');
-                return;
-            }
-        } else if (!seatInputs.some(input => input.checked && !input.disabled) || filters.showtime.value !== originalShowtimeId) {
+        if (!seatInputs.some(input => input.checked && !input.disabled) || filters.showtime.value !== originalShowtimeId) {
             event.preventDefault();
             window.alert('Vui lòng chọn suất chiếu và ít nhất một ghế.');
             return;

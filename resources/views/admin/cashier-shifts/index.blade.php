@@ -46,7 +46,7 @@
                 <div><dt>Hoàn chuyển khoản</dt><dd>{{ \App\Support\MoneyAmount::formatVndCents($active->transferRefundsCents()) }}</dd></div>
                 <div class="shift-page__expected"><dt>Tiền dự kiến trong két</dt><dd>{{ number_format($expected, 0, ',', '.') }} đ</dd></div>
             </dl>
-            <p class="shift-page__note">Mở lúc {{ $active->opened_at?->format('H:i · d/m/Y') }}. Doanh thu tính theo số tiền phải trả, không cộng tiền thối.</p>
+            <p class="shift-page__note">@if($active->assignment)Lịch phân công {{ substr($active->assignment->start_time, 0, 5) }}–{{ substr($active->assignment->end_time, 0, 5) }} · @endif Mở lúc {{ $active->opened_at?->format('H:i · d/m/Y') }}. Doanh thu tính theo số tiền phải trả, không cộng tiền thối.</p>
             <form class="shift-page__form" method="POST" action="{{ route('admin.cashier-shifts.close', $active) }}">
                 @csrf
                 <h3>Đóng và đối soát ca</h3>
@@ -69,10 +69,16 @@
                     <span class="shift-page__icon">@include('admin.partials.icon', ['name' => 'wallet', 'size' => 23])</span>
                     <div><span class="ad-kicker">BẮT ĐẦU BÁN HÀNG</span><h2 id="shift-open-title">Mở ca thu ngân</h2></div>
                 </div>
-                <p class="shift-page__note">Nhập số tiền có sẵn trong két trước khi thu giao dịch đầu tiên.</p>
+                <p class="shift-page__note">@if(auth()->user()->role === 'staff')Chọn ca được phân cho bạn hôm nay và nhập số tiền có sẵn trong két.@else Nhập số tiền có sẵn trong két trước khi thu giao dịch đầu tiên.@endif</p>
+                @if(auth()->user()->role === 'staff' && $availableAssignments->isEmpty())
+                    <div class="shift-page__empty"><strong>Hôm nay chưa có ca có thể mở</strong><p>Liên hệ quản lý rạp để được phân ca, hoặc các ca hôm nay đã được sử dụng.</p></div>
+                @else
                 <form class="shift-page__form" method="POST" action="{{ route('admin.cashier-shifts.open') }}">
                     @csrf
-                    @if(auth()->user()->role === 'admin')
+                    @if(auth()->user()->role === 'staff')
+                        <div class="shift-page__field"><label for="shift-assignment">Ca làm việc hôm nay</label>
+                            <select id="shift-assignment" name="assignment_id" required><option value="">Chọn ca đã phân</option>@foreach($availableAssignments as $assignment)<option value="{{ $assignment->id }}" @selected(old('assignment_id') == $assignment->id)>{{ substr($assignment->start_time, 0, 5) }}–{{ substr($assignment->end_time, 0, 5) }} · {{ $assignment->cinema?->name ?? auth()->user()->cinema?->name }}</option>@endforeach</select></div>
+                    @elseif(auth()->user()->role === 'admin')
                         <div class="shift-page__field"><label for="shift-cinema">Rạp bán hàng</label>
                             <select id="shift-cinema" name="cinema_id" required><option value="">Chọn rạp</option>@foreach($cinemas as $cinema)<option value="{{ $cinema->id }}" @selected(old('cinema_id') == $cinema->id)>{{ $cinema->name }}</option>@endforeach</select></div>
                     @else
@@ -82,6 +88,7 @@
                         <input id="shift-opening-cash" name="opening_cash" type="text" inputmode="numeric" placeholder="0" maxlength="9" required value="{{ old('opening_cash') }}" @if($errors->has('opening_cash')) aria-invalid="true" @endif></div>
                     <button class="ad-button primary" type="submit">@include('admin.partials.icon', ['name' => 'plus', 'size' => 17]) Mở ca thu ngân</button>
                 </form>
+                @endif
             </section>
             <aside class="ad-panel shift-page__guide" aria-label="Quy trình ca thu ngân">
                 <span class="ad-kicker">QUY TRÌNH TRONG CA</span>
@@ -95,21 +102,27 @@
         </div>
     @endif
 
+    @if($canManageSchedule)
+        @include('admin.cashier-shifts._schedule')
+    @endif
+
     <section class="ad-panel shift-page__history" aria-labelledby="shift-history-title">
         <div class="shift-page__head"><div><span class="ad-kicker">THEO DÕI & ĐỐI SOÁT</span><h2 id="shift-history-title">Lịch sử ca thu ngân</h2></div><span class="ad-badge">{{ number_format($history->total()) }} ca</span></div>
         @if($history->isEmpty())
             <div class="shift-page__empty">@include('admin.partials.icon', ['name' => 'archive', 'size' => 24])<strong>Chưa có ca thu ngân</strong><p>Các ca đã mở sẽ xuất hiện ở đây để bạn theo dõi và đối soát.</p></div>
         @else
             <div class="shift-page__table-wrap" tabindex="0" role="region" aria-label="Lịch sử ca thu ngân">
-                <table><thead><tr><th>Ca / thu ngân</th><th>Rạp</th><th>Mở / đóng</th><th>Đầu ca</th><th>Dự kiến</th><th>Thực đếm</th><th>Chênh lệch</th></tr></thead>
+                <table><thead><tr><th>Ca / thu ngân</th><th>Rạp</th><th>Lịch phân công</th><th>Mở / đóng</th><th>Đầu ca</th><th>Dự kiến</th><th>Thực đếm</th><th>Chênh lệch</th><th>Chi tiết</th></tr></thead>
                     <tbody>@foreach($history as $shift)<tr>
                         <td><strong>#{{ $shift->id }} · {{ $shift->cashier?->name ?? 'Nhân viên cũ' }}</strong></td>
                         <td>{{ $shift->cinema?->name }}</td>
+                        <td>{{ $shift->assignment ? substr($shift->assignment->start_time, 0, 5).'–'.substr($shift->assignment->end_time, 0, 5) : 'Ca cũ / tự mở' }}</td>
                         <td>{{ $shift->opened_at?->format('H:i d/m/Y') }}<br>{{ $shift->closed_at?->format('H:i d/m/Y') ?? 'Đang mở' }}</td>
                         <td>{{ number_format($shift->opening_cash, 0, ',', '.') }} đ</td>
                         <td>{{ $shift->closed_at ? number_format($shift->expected_cash, 0, ',', '.').' đ' : '—' }}</td>
                         <td>{{ $shift->closed_at ? number_format($shift->closing_cash, 0, ',', '.').' đ' : '—' }}</td>
                         <td>{{ $shift->closed_at ? number_format($shift->variance, 0, ',', '.').' đ' : '—' }}@if($shift->explanation)<small>{{ $shift->explanation }}</small>@endif</td>
+                        <td>@if($canManageSchedule && $shift->closed_at)<a class="ad-button" href="{{ route('admin.cashier-shifts.show', $shift) }}">Xem hoạt động</a>@else — @endif</td>
                     </tr>@endforeach</tbody>
                 </table>
             </div>

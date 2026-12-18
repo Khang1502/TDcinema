@@ -33,7 +33,7 @@ class CounterSalesTest extends TestCase
         $this->assertDatabaseCount('food_orders', 0);
     }
 
-    public function test_counter_pos_exposes_a_food_only_cart_on_the_ticket_sale_screen(): void
+    public function test_ticket_sale_screen_only_sells_tickets_and_food_has_its_own_page(): void
     {
         $staff = $this->staff();
         $this->actingAs($staff);
@@ -42,11 +42,12 @@ class CounterSalesTest extends TestCase
 
         $this->get(route('admin.tickets.create'))
             ->assertOk()
-            ->assertSee('name="sale_mode" value="food"', false)
-            ->assertSee('data-food-only-url="'.route('admin.food-orders.store').'"', false)
+            ->assertSee('Bán vé tại quầy')
+            ->assertDontSee('name="sale_mode" value="food"', false)
+            ->assertDontSee('data-food-only-url=', false)
             ->assertSee('name="items['.$product->id.']"', false);
         $this->get(route('admin.food-orders.index'))->assertOk()
-            ->assertSee('href="'.route('admin.tickets.create', ['sale_mode' => 'food']).'"', false);
+            ->assertSee('href="'.route('admin.food-orders.create').'"', false);
 
         $this->post(route('admin.tickets.store'), [
             'sale_mode' => 'food',
@@ -63,7 +64,7 @@ class CounterSalesTest extends TestCase
         $this->actingAs($staff);
         FoodItem::create(['name' => 'Combo giá lẻ xu', 'price' => '50000.10', 'status' => 'available']);
 
-        $this->get(route('admin.tickets.create', ['sale_mode' => 'food']))->assertOk()
+        $this->get(route('admin.tickets.create'))->assertOk()
             ->assertSee('data-price-cents="5000010"', false);
     }
 
@@ -78,8 +79,8 @@ class CounterSalesTest extends TestCase
 
         $this->get(route('admin.tickets.create', ['sale_mode' => 'food']))
             ->assertOk()
-            ->assertSee('Bán bắp nước không cần tài khoản')
-            ->assertDontSee('Bán vé không cần tài khoản');
+            ->assertSee('Bán vé không cần tài khoản')
+            ->assertDontSee('Chỉ bắp nước');
     }
 
     private function staff(): User
@@ -340,8 +341,8 @@ class CounterSalesTest extends TestCase
         ]);
         $this->actingAs($staff);
         $this->openTestShift($staff->cinema_id);
-        $this->get(route('admin.tickets.create', ['sale_mode' => 'food']))->assertOk()
-            ->assertSee('value="food" checked', false)
+        $this->get(route('admin.food-orders.create'))->assertOk()
+            ->assertSee('value="bank_transfer"', false)
             ->assertSee('img.vietqr.io/image/970415-113366668888');
 
         $token = (string) Str::uuid();

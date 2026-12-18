@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Schema;
 
 class CashierShift extends Model
 {
-    protected $fillable = ['cashier_id', 'cinema_id', 'closed_by', 'opening_cash', 'expected_cash',
+    protected $fillable = ['cashier_id', 'cinema_id', 'shift_assignment_id', 'closed_by', 'opening_cash', 'expected_cash',
         'closing_cash', 'variance', 'explanation', 'opened_at', 'closed_at'];
 
     protected function casts(): array
@@ -24,6 +24,7 @@ class CashierShift extends Model
     }
 
     public function cashier() { return $this->belongsTo(User::class, 'cashier_id')->withTrashed(); }
+    public function assignment() { return $this->belongsTo(CashierShiftAssignment::class, 'shift_assignment_id'); }
     public function cinema() { return $this->belongsTo(Cinema::class); }
     public function closer() { return $this->belongsTo(User::class, 'closed_by')->withTrashed(); }
     public function orders() { return $this->hasMany(Order::class); }

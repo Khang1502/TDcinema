@@ -167,6 +167,8 @@ class CounterFoodOrderController extends Controller
             'saleToken' => old('sale_token', (string) Str::uuid()),
             'activeShift' => $activeShift,
             'hasShiftAtPreviousCinema' => $hasShiftAtPreviousCinema,
+            'cashMethod' => PaymentMethod::where('code', 'cash')->where('is_enabled', true)->first(),
+            'transferMethod' => PaymentMethod::where('code', 'bank_transfer')->first(),
         ]);
     }
 
