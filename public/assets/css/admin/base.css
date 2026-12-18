@@ -14,6 +14,7 @@ html, body { margin: 0; min-height: 100%; background: var(--admin-bg); }
 html { scrollbar-gutter: stable; }
 body.admin-body {
     color: var(--admin-text);
+    color-scheme: dark;
     font-family: var(--font-vietnamese);
     background: radial-gradient(circle at 82% -10%, rgba(54, 123, 245, .12), transparent 28rem), linear-gradient(145deg, #081321, #07101d 55%, #091524);
 }
@@ -144,5 +145,9 @@ body.admin-body {
 }
 
 .admin-icon{display:inline-block;vertical-align:middle;flex-shrink:0;pointer-events:none}.sidebar-link__icon .admin-icon{color:inherit}.mobile-menu-button .admin-icon{width:22px;height:22px}.admin-action--icon .admin-icon,.action-btn .admin-icon,.svc-btn .admin-icon{width:18px;height:18px}
+.admin-body{--admin-icon-stroke:#fff}
+.admin-body :is(.bg-white,.bg-slate-50,.bg-slate-100,.bg-gray-50,.bg-gray-100,.bg-neutral-50,.bg-blue-50,.bg-amber-50,.bg-emerald-50,.bg-rose-50,[data-admin-surface="light"]){--admin-icon-stroke:#111;color-scheme:light}
+.admin-body :is(.bg-slate-800,.bg-slate-900,.bg-slate-950,.bg-gray-900,.bg-neutral-900,[data-admin-surface="dark"]){--admin-icon-stroke:#fff;color-scheme:dark}
+.admin-body .admin-icon{stroke:var(--admin-icon-stroke)!important;stroke-width:2}
 
 @media(max-width:720px){.admin-topbar{gap:8px}.admin-topbar__left{min-width:0;flex:1;gap:8px}.admin-topbar__left>div{min-width:0}.admin-topbar__right{gap:7px;flex:none}.admin-breadcrumb,.admin-role-badge{display:none}.admin-topbar h1{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mobile-menu-button{flex:none;width:36px;height:36px;padding:6px;color:#bdcfe4}.admin-mobile-brand{flex:none;width:30px}.admin-mobile-brand img{width:30px;height:30px}.admin-view-site{width:36px;height:36px;justify-content:center;padding:8px;gap:0}.admin-view-site .admin-icon{width:18px;height:18px}}
