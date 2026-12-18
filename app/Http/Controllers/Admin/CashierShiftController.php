@@ -32,10 +32,27 @@ class CashierShiftController extends Controller
             && (int) $openShift->cinema_id !== $cinemaId;
         $active = $blockedByPreviousCinemaShift ? null : $openShift;
         $unverifiedRefundCount = $active?->unverifiedRefundCount() ?? 0;
+        $historyCinemaId = $cinemaId ?? (filter_var($request->query('history_cinema_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null);
+        $historyCashierId = $request->user()->role === 'staff' ? $request->user()->id
+            : (filter_var($request->query('history_cashier_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null);
+        $historyStatus = in_array($request->query('history_status'), ['open', 'closed'], true)
+            ? $request->query('history_status') : '';
+        $validDate = static fn ($value) => is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)
+            && checkdate((int) substr($value, 5, 2), (int) substr($value, 8, 2), (int) substr($value, 0, 4));
+        $historyFrom = $validDate($request->query('history_from')) ? $request->query('history_from') : '';
+        $historyTo = $validDate($request->query('history_to')) ? $request->query('history_to') : '';
         $history = CashierShift::with(['cashier', 'cinema', 'closer', 'assignment'])
-            ->when($cinemaId, fn ($query) => $query->where('cinema_id', $cinemaId))
-            ->when($request->user()->role === 'staff', fn ($query) => $query->where('cashier_id', $request->user()->id))
-            ->orderByDesc('opened_at')->paginate(15);
+            ->when($historyCinemaId, fn ($query) => $query->where('cinema_id', $historyCinemaId))
+            ->when($historyCashierId, fn ($query) => $query->where('cashier_id', $historyCashierId))
+            ->when($historyStatus === 'open', fn ($query) => $query->whereNull('closed_at'))
+            ->when($historyStatus === 'closed', fn ($query) => $query->whereNotNull('closed_at'))
+            ->when($historyFrom, fn ($query) => $query->whereDate('opened_at', '>=', $historyFrom))
+            ->when($historyTo, fn ($query) => $query->whereDate('opened_at', '<=', $historyTo))
+            ->orderByDesc('opened_at')->paginate(15)->withQueryString();
+        $historyCashiers = $request->user()->role === 'staff' ? collect() : User::withTrashed()
+            ->whereIn('id', CashierShift::select('cashier_id')->distinct()
+                ->when($historyCinemaId, fn ($query) => $query->where('cinema_id', $historyCinemaId)))
+            ->orderBy('name')->get();
 
         $canManageSchedule = in_array($request->user()->role, ['admin', 'manager'], true)
             && $request->user()->hasAdminPermission('cashier-shifts.manage');
@@ -45,6 +62,7 @@ class CashierShiftController extends Controller
             $scheduleDate = now()->toDateString();
         }
         $cinemas = $cinemaId ? collect() : Cinema::where('status', 'active')->orderBy('name')->get();
+        $historyCinemas = $cinemaId ? collect() : Cinema::orderBy('name')->get();
         $scheduleCinemaId = $cinemaId ?? (int) ($request->query('cinema_id') ?: $cinemas->first()?->id);
         $scheduleCinema = $cinemaId ? Cinema::find($cinemaId) : $cinemas->firstWhere('id', $scheduleCinemaId);
         if (! $scheduleCinema && $cinemaId === null) {
@@ -52,34 +70,38 @@ class CashierShiftController extends Controller
             $scheduleCinemaId = (int) $scheduleCinema?->id;
         }
         $scheduleAssignments = $canManageSchedule && $scheduleCinemaId
-            ? CashierShiftAssignment::with(['staff', 'cashierShift'])
+            ? CashierShiftAssignment::withCount('cashierShifts')->whereNull('staff_id')
                 ->where('cinema_id', $scheduleCinemaId)->whereDate('shift_date', $scheduleDate)
                 ->orderBy('start_time')->get()
             : collect();
-        $staffOptions = $canManageSchedule && $scheduleCinemaId
-            ? User::where('role', 'staff')->where('cinema_id', $scheduleCinemaId)
-                ->where('status', 'active')->where('is_active', true)->orderBy('name')->get()
-            : collect();
         $editAssignment = $canManageSchedule ? $scheduleAssignments->firstWhere('id', (int) $request->query('edit')) : null;
-        if ($editAssignment?->cashierShift) $editAssignment = null;
+        if ($editAssignment?->cashier_shifts_count) $editAssignment = null;
         $todayAssignments = $request->user()->role === 'staff'
-            ? CashierShiftAssignment::with(['cashierShift', 'cinema'])
-                ->where('staff_id', $request->user()->id)->where('cinema_id', $cinemaId)
+            ? CashierShiftAssignment::with('cinema')->whereNull('staff_id')
+                ->where('cinema_id', $cinemaId)
                 ->whereDate('shift_date', now()->toDateString())->orderBy('start_time')->get()
             : collect();
-        $availableAssignments = $todayAssignments->filter(fn ($assignment) => $assignment->cashierShift === null)->values();
+        $usedAssignmentIds = CashierShift::where('cashier_id', $request->user()->id)
+            ->whereNotNull('shift_assignment_id')->pluck('shift_assignment_id');
+        $availableAssignments = $todayAssignments->whereNotIn('id', $usedAssignmentIds)->values();
 
         return view('admin.cashier-shifts.index', [
             'active' => $active, 'expected' => $active?->expectedCash(), 'history' => $history,
+            'historyCinemaId' => $historyCinemaId,
+            'historyCashierId' => $historyCashierId,
+            'historyStatus' => $historyStatus,
+            'historyFrom' => $historyFrom,
+            'historyTo' => $historyTo,
+            'historyCashiers' => $historyCashiers,
             'settlementEvidenceReady' => $settlementEvidenceReady,
             'unverifiedRefundCount' => $unverifiedRefundCount,
             'blockedByPreviousCinemaShift' => $blockedByPreviousCinemaShift,
             'cinemas' => $cinemas,
+            'historyCinemas' => $historyCinemas,
             'canManageSchedule' => $canManageSchedule,
             'scheduleDate' => $scheduleDate,
             'scheduleCinema' => $scheduleCinema,
             'scheduleAssignments' => $scheduleAssignments,
-            'staffOptions' => $staffOptions,
             'editAssignment' => $editAssignment,
             'todayAssignments' => $todayAssignments,
             'availableAssignments' => $availableAssignments,
@@ -114,11 +136,11 @@ class CashierShiftController extends Controller
             $assignment = null;
             if ($request->user()->role === 'staff') {
                 $assignment = CashierShiftAssignment::whereKey($data['assignment_id'])->lockForUpdate()->firstOrFail();
-                if ((int) $assignment->staff_id !== $request->user()->id
+                if ($assignment->staff_id !== null
                     || (int) $assignment->cinema_id !== $cinemaId
                     || $assignment->shift_date->toDateString() !== now()->toDateString()
-                    || $assignment->cashierShift()->exists()) {
-                    throw ValidationException::withMessages(['assignment_id' => 'Chỉ được mở ca hôm nay đã phân cho bạn và chưa sử dụng.']);
+                    || $assignment->cashierShifts()->where('cashier_id', $request->user()->id)->exists()) {
+                    throw ValidationException::withMessages(['assignment_id' => 'Chọn khung ca hôm nay của rạp và chưa được bạn sử dụng.']);
                 }
             }
             CashierShift::create(['cashier_id' => $request->user()->id, 'cinema_id' => $cinemaId,

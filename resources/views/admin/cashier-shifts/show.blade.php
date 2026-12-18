@@ -12,7 +12,7 @@
 
     <section class="ad-panel" aria-labelledby="shift-report-summary">
         <div class="shift-page__head"><div><span class="ad-kicker">ĐỐI SOÁT ĐÃ LƯU</span><h2 id="shift-report-summary">Tổng kết ca</h2></div><span class="ad-badge success">Đã đóng</span></div>
-        @if($shift->assignment)<p class="shift-page__note">Lịch phân công: {{ $shift->assignment->shift_date->format('d/m/Y') }} · {{ substr($shift->assignment->start_time, 0, 5) }}–{{ substr($shift->assignment->end_time, 0, 5) }}</p>@endif
+        @if($shift->assignment)<p class="shift-page__note">Khung ca: {{ $shift->assignment->shift_date->format('d/m/Y') }} · {{ substr($shift->assignment->start_time, 0, 5) }}–{{ substr($shift->assignment->end_time, 0, 5) }}</p>@endif
         <dl class="shift-page__figures">
             <div><dt>Tiền đầu ca</dt><dd>{{ number_format($shift->opening_cash, 0, ',', '.') }} đ</dd></div>
             <div><dt>Tiền mặt đã thu</dt><dd>{{ \App\Support\MoneyAmount::formatVndCents($shift->cashReceiptsCents()) }}</dd></div>

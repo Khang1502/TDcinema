@@ -39,6 +39,9 @@
 .shift-page__errors{border-color:#cf6363;color:#ffe0e0}
 .shift-page__errors p{margin:4px 0}
 .shift-page__history .shift-page__head{margin-bottom:18px}
+.shift-page__history-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;align-items:end;margin-bottom:20px;padding:18px;border:1px solid #29425a;border-radius:12px;background:#10243a}
+.shift-page__history-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.shift-page__history-actions .ad-button{min-width:0;flex:1;white-space:nowrap}
 .shift-page__empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:9px;padding:36px 20px;border:1px dashed #35516b;border-radius:11px;background:#0b1a2c;color:#8fb8db}
 .shift-page__empty strong{color:#dfeeff;font-size:16px}
 .shift-page__empty p{margin:0;color:#8ba9c7;font-size:13px;line-height:1.6}
@@ -56,6 +59,7 @@
 .shift-page__schedule-grid{display:grid;grid-template-columns:minmax(260px,.85fr) minmax(0,1.15fr);gap:28px;margin-top:24px;padding-top:24px;border-top:1px solid #29425a}
 .shift-page__schedule-grid h3{font-size:16px;color:#e9f3ff;margin:0}
 .shift-page__schedule-form .shift-page__form{margin-top:18px}
+.shift-page__schedule-form .shift-page__form .shift-page__note{margin:0}
 .shift-page__time-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .shift-page__form-actions,.shift-page__assignment-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .shift-page__form-actions .ad-button{min-width:0}

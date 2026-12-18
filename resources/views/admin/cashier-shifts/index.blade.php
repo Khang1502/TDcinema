@@ -46,7 +46,7 @@
                 <div><dt>Hoàn chuyển khoản</dt><dd>{{ \App\Support\MoneyAmount::formatVndCents($active->transferRefundsCents()) }}</dd></div>
                 <div class="shift-page__expected"><dt>Tiền dự kiến trong két</dt><dd>{{ number_format($expected, 0, ',', '.') }} đ</dd></div>
             </dl>
-            <p class="shift-page__note">@if($active->assignment)Lịch phân công {{ substr($active->assignment->start_time, 0, 5) }}–{{ substr($active->assignment->end_time, 0, 5) }} · @endif Mở lúc {{ $active->opened_at?->format('H:i · d/m/Y') }}. Doanh thu tính theo số tiền phải trả, không cộng tiền thối.</p>
+            <p class="shift-page__note">@if($active->assignment)Khung ca {{ substr($active->assignment->start_time, 0, 5) }}–{{ substr($active->assignment->end_time, 0, 5) }} · @endif Mở lúc {{ $active->opened_at?->format('H:i · d/m/Y') }}. Doanh thu tính theo số tiền phải trả, không cộng tiền thối.</p>
             <form class="shift-page__form" method="POST" action="{{ route('admin.cashier-shifts.close', $active) }}">
                 @csrf
                 <h3>Đóng và đối soát ca</h3>
@@ -69,15 +69,15 @@
                     <span class="shift-page__icon">@include('admin.partials.icon', ['name' => 'wallet', 'size' => 23])</span>
                     <div><span class="ad-kicker">BẮT ĐẦU BÁN HÀNG</span><h2 id="shift-open-title">Mở ca thu ngân</h2></div>
                 </div>
-                <p class="shift-page__note">@if(auth()->user()->role === 'staff')Chọn ca được phân cho bạn hôm nay và nhập số tiền có sẵn trong két.@else Nhập số tiền có sẵn trong két trước khi thu giao dịch đầu tiên.@endif</p>
+                <p class="shift-page__note">@if(auth()->user()->role === 'staff')Chọn khung ca hôm nay của rạp và nhập số tiền có sẵn trong két.@else Nhập số tiền có sẵn trong két trước khi thu giao dịch đầu tiên.@endif</p>
                 @if(auth()->user()->role === 'staff' && $availableAssignments->isEmpty())
-                    <div class="shift-page__empty"><strong>Hôm nay chưa có ca có thể mở</strong><p>Liên hệ quản lý rạp để được phân ca, hoặc các ca hôm nay đã được sử dụng.</p></div>
+                    <div class="shift-page__empty"><strong>Hôm nay chưa có khung ca có thể mở</strong><p>Liên hệ quản lý rạp để tạo khung giờ, hoặc bạn đã mở tất cả khung ca hôm nay.</p></div>
                 @else
                 <form class="shift-page__form" method="POST" action="{{ route('admin.cashier-shifts.open') }}">
                     @csrf
                     @if(auth()->user()->role === 'staff')
-                        <div class="shift-page__field"><label for="shift-assignment">Ca làm việc hôm nay</label>
-                            <select id="shift-assignment" name="assignment_id" required><option value="">Chọn ca đã phân</option>@foreach($availableAssignments as $assignment)<option value="{{ $assignment->id }}" @selected(old('assignment_id') == $assignment->id)>{{ substr($assignment->start_time, 0, 5) }}–{{ substr($assignment->end_time, 0, 5) }} · {{ $assignment->cinema?->name ?? auth()->user()->cinema?->name }}</option>@endforeach</select></div>
+                        <div class="shift-page__field"><label for="shift-assignment">Khung ca làm việc hôm nay</label>
+                            <select id="shift-assignment" name="assignment_id" required><option value="">Chọn khung ca</option>@foreach($availableAssignments as $assignment)<option value="{{ $assignment->id }}" @selected(old('assignment_id') == $assignment->id)>{{ substr($assignment->start_time, 0, 5) }}–{{ substr($assignment->end_time, 0, 5) }} · {{ $assignment->cinema?->name ?? auth()->user()->cinema?->name }}</option>@endforeach</select></div>
                     @elseif(auth()->user()->role === 'admin')
                         <div class="shift-page__field"><label for="shift-cinema">Rạp bán hàng</label>
                             <select id="shift-cinema" name="cinema_id" required><option value="">Chọn rạp</option>@foreach($cinemas as $cinema)<option value="{{ $cinema->id }}" @selected(old('cinema_id') == $cinema->id)>{{ $cinema->name }}</option>@endforeach</select></div>
@@ -108,11 +108,27 @@
 
     <section class="ad-panel shift-page__history" aria-labelledby="shift-history-title">
         <div class="shift-page__head"><div><span class="ad-kicker">THEO DÕI & ĐỐI SOÁT</span><h2 id="shift-history-title">Lịch sử ca thu ngân</h2></div><span class="ad-badge">{{ number_format($history->total()) }} ca</span></div>
+        <form class="shift-page__history-filters" method="GET" action="{{ route('admin.cashier-shifts.index') }}" aria-label="Lọc lịch sử ca thu ngân">
+            @if($canManageSchedule)
+                <input type="hidden" name="date" value="{{ $scheduleDate }}">
+                @if(auth()->user()->role === 'admin' && $scheduleCinema)<input type="hidden" name="cinema_id" value="{{ $scheduleCinema->id }}">@endif
+            @endif
+            @if(auth()->user()->role === 'admin')
+                <div class="shift-page__field"><label for="history-cinema">Rạp</label><select id="history-cinema" name="history_cinema_id"><option value="">Tất cả rạp</option>@foreach($historyCinemas as $cinema)<option value="{{ $cinema->id }}" @selected($historyCinemaId === $cinema->id)>{{ $cinema->name }}</option>@endforeach</select></div>
+            @endif
+            @if(auth()->user()->role !== 'staff')
+                <div class="shift-page__field"><label for="history-cashier">Thu ngân</label><select id="history-cashier" name="history_cashier_id"><option value="">Tất cả thu ngân</option>@foreach($historyCashiers as $cashier)<option value="{{ $cashier->id }}" @selected($historyCashierId === $cashier->id)>{{ $cashier->name }}</option>@endforeach</select></div>
+            @endif
+            <div class="shift-page__field"><label for="history-status">Trạng thái</label><select id="history-status" name="history_status"><option value="">Tất cả ca</option><option value="open" @selected($historyStatus === 'open')>Đang mở</option><option value="closed" @selected($historyStatus === 'closed')>Đã đóng</option></select></div>
+            <div class="shift-page__field"><label for="history-from">Từ ngày mở</label><input id="history-from" name="history_from" type="date" value="{{ $historyFrom }}"></div>
+            <div class="shift-page__field"><label for="history-to">Đến ngày mở</label><input id="history-to" name="history_to" type="date" value="{{ $historyTo }}"></div>
+            <div class="shift-page__history-actions"><button class="ad-button primary" type="submit">Lọc lịch sử</button><a class="ad-button" href="{{ route('admin.cashier-shifts.index', ['date' => $scheduleDate, 'cinema_id' => $scheduleCinema?->id]) }}">Xóa lọc</a></div>
+        </form>
         @if($history->isEmpty())
-            <div class="shift-page__empty">@include('admin.partials.icon', ['name' => 'archive', 'size' => 24])<strong>Chưa có ca thu ngân</strong><p>Các ca đã mở sẽ xuất hiện ở đây để bạn theo dõi và đối soát.</p></div>
+            <div class="shift-page__empty">@include('admin.partials.icon', ['name' => 'archive', 'size' => 24])<strong>Không tìm thấy ca thu ngân</strong><p>Thử thay đổi bộ lọc hoặc chọn Xóa lọc để xem toàn bộ lịch sử.</p></div>
         @else
             <div class="shift-page__table-wrap" tabindex="0" role="region" aria-label="Lịch sử ca thu ngân">
-                <table><thead><tr><th>Ca / thu ngân</th><th>Rạp</th><th>Lịch phân công</th><th>Mở / đóng</th><th>Đầu ca</th><th>Dự kiến</th><th>Thực đếm</th><th>Chênh lệch</th><th>Chi tiết</th></tr></thead>
+                <table><thead><tr><th>Ca / thu ngân</th><th>Rạp</th><th>Khung giờ</th><th>Mở / đóng</th><th>Đầu ca</th><th>Dự kiến</th><th>Thực đếm</th><th>Chênh lệch</th><th>Chi tiết</th></tr></thead>
                     <tbody>@foreach($history as $shift)<tr>
                         <td><strong>#{{ $shift->id }} · {{ $shift->cashier?->name ?? 'Nhân viên cũ' }}</strong></td>
                         <td>{{ $shift->cinema?->name }}</td>

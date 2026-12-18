@@ -28,7 +28,7 @@ return [
         'payments.manage' => 'Lịch sử thanh toán: tra cứu và xuất giao dịch',
         'payment-methods.manage' => 'Cấu hình phương thức thanh toán',
         'tickets.manage' => 'Quản lý vé & check-in',
-        'cashier-shifts.manage' => 'Phân lịch ca thu ngân cho nhân viên',
+        'cashier-shifts.manage' => 'Quản lý khung ca thu ngân',
         'movies.manage' => 'Quản lý phim & thể loại',
         'banners.manage' => 'Quản lý banner',
         'footer.manage' => 'Quản lý nội dung footer',

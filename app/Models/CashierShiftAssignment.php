@@ -28,8 +28,8 @@ class CashierShiftAssignment extends Model
         return $this->belongsTo(User::class, 'assigned_by')->withTrashed();
     }
 
-    public function cashierShift()
+    public function cashierShifts()
     {
-        return $this->hasOne(CashierShift::class, 'shift_assignment_id');
+        return $this->hasMany(CashierShift::class, 'shift_assignment_id');
     }
 }

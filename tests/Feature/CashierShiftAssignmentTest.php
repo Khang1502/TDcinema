@@ -15,37 +15,35 @@ class CashierShiftAssignmentTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_admin_and_manager_assign_staff_only_within_their_cinema(): void
+    public function test_admin_and_manager_create_time_slots_for_their_cinema_without_assigning_staff(): void
     {
         $first = $this->cinema('Rạp A');
         $second = $this->cinema('Rạp B');
         $staffA = User::factory()->create(['role' => 'staff', 'cinema_id' => $first->id]);
-        $staffB = User::factory()->create(['role' => 'staff', 'cinema_id' => $second->id]);
         $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $first->id]);
         $admin = User::factory()->create(['role' => 'admin']);
-        $payload = ['cinema_id' => $first->id, 'staff_id' => $staffA->id,
+        $payload = ['cinema_id' => $first->id,
             'shift_date' => now()->toDateString(), 'start_time' => '08:00', 'end_time' => '12:00'];
 
+        $this->actingAs($manager)->get(route('admin.cashier-shifts.index'))->assertOk()
+            ->assertSee('Tạo khung ca')->assertDontSee('name="staff_id"', false);
         $this->actingAs($manager)->post(route('admin.cashier-shifts.assignments.store'), $payload)
             ->assertSessionHas('success');
-        $this->assertDatabaseHas('cashier_shift_assignments', ['staff_id' => $staffA->id, 'cinema_id' => $first->id]);
-        $this->post(route('admin.cashier-shifts.assignments.store'), array_replace($payload, ['cinema_id' => $second->id, 'staff_id' => $staffB->id]))
+        $this->assertDatabaseHas('cashier_shift_assignments', ['staff_id' => null, 'cinema_id' => $first->id]);
+        $this->post(route('admin.cashier-shifts.assignments.store'), array_replace($payload, ['cinema_id' => $second->id]))
             ->assertForbidden();
-        $this->post(route('admin.cashier-shifts.assignments.store'), array_replace($payload, ['staff_id' => $staffB->id, 'start_time' => '13:00', 'end_time' => '17:00']))
-            ->assertSessionHasErrors('staff_id');
 
         $this->actingAs($admin)->post(route('admin.cashier-shifts.assignments.store'), array_replace($payload, [
-            'cinema_id' => $second->id, 'staff_id' => $staffB->id,
+            'cinema_id' => $second->id,
         ]))->assertSessionHas('success');
         $this->actingAs($staffA)->post(route('admin.cashier-shifts.assignments.store'), $payload)->assertForbidden();
     }
 
-    public function test_overlap_is_rejected_but_adjacent_shifts_are_allowed(): void
+    public function test_overlapping_time_slots_at_one_cinema_are_rejected_but_adjacent_slots_are_allowed(): void
     {
         $cinema = $this->cinema('Rạp lịch');
-        $staff = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
         $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]);
-        $payload = ['cinema_id' => $cinema->id, 'staff_id' => $staff->id,
+        $payload = ['cinema_id' => $cinema->id,
             'shift_date' => now()->toDateString(), 'start_time' => '08:00', 'end_time' => '12:00'];
 
         $this->actingAs($manager)->post(route('admin.cashier-shifts.assignments.store'), $payload)->assertSessionHas('success');
@@ -58,28 +56,56 @@ class CashierShiftAssignmentTest extends TestCase
         $this->assertDatabaseCount('cashier_shift_assignments', 2);
     }
 
-    public function test_staff_can_open_only_an_unused_shift_assigned_to_them_today(): void
+    public function test_manager_can_edit_and_remove_an_unused_time_slot(): void
+    {
+        $cinema = $this->cinema('Rạp sửa ca');
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]);
+        $date = now()->addDay()->toDateString();
+        $slot = $this->assignment($cinema, $date);
+
+        $this->actingAs($manager)->get(route('admin.cashier-shifts.index', ['date' => $date, 'edit' => $slot->id]))
+            ->assertOk()->assertSee('Chỉnh sửa khung ca');
+        $this->put(route('admin.cashier-shifts.assignments.update', $slot), [
+            'shift_date' => $date, 'start_time' => '09:00', 'end_time' => '13:00',
+        ])->assertSessionHas('success');
+        $this->assertDatabaseHas('cashier_shift_assignments', ['id' => $slot->id,
+            'start_time' => '09:00', 'end_time' => '13:00']);
+        $this->delete(route('admin.cashier-shifts.assignments.destroy', $slot))->assertSessionHas('success');
+        $this->assertDatabaseMissing('cashier_shift_assignments', ['id' => $slot->id]);
+    }
+
+    public function test_staff_choose_a_shared_time_slot_at_their_cinema_and_cannot_reuse_it(): void
     {
         $cinema = $this->cinema('Rạp phân ca');
+        $remote = $this->cinema('Rạp khác');
         $staff = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
         $other = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
-        $assignment = $this->assignment($cinema, $staff);
-        $otherAssignment = $this->assignment($cinema, $other);
-        $tomorrow = $this->assignment($cinema, $staff, now()->addDay()->toDateString(), '13:00', '17:00');
+        $slot = $this->assignment($cinema);
+        $remoteSlot = $this->assignment($remote);
+        $tomorrow = $this->assignment($cinema, now()->addDay()->toDateString(), '13:00', '17:00');
 
         $this->actingAs($staff)->get(route('admin.cashier-shifts.index'))->assertOk()
-            ->assertSee('Chọn ca đã phân')->assertSee('value="'.$assignment->id.'"', false)
+            ->assertSee('Chọn khung ca')->assertSee('value="'.$slot->id.'"', false)
             ->assertDontSee('value="'.$tomorrow->id.'"', false);
         $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0])->assertSessionHasErrors('assignment_id');
-        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $otherAssignment->id])
+        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $remoteSlot->id])
             ->assertSessionHasErrors('assignment_id');
         $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $tomorrow->id])
             ->assertSessionHasErrors('assignment_id');
-        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $assignment->id])
+        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $slot->id])
             ->assertSessionHas('success');
-        $this->assertDatabaseHas('cashier_shifts', ['cashier_id' => $staff->id, 'shift_assignment_id' => $assignment->id]);
-        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $assignment->id])
-            ->assertSessionHasErrors('shift');
+        $shift = CashierShift::where('cashier_id', $staff->id)->firstOrFail();
+        $this->assertSame($slot->id, $shift->shift_assignment_id);
+        $this->post(route('admin.cashier-shifts.close', $shift), ['closing_cash' => 0])->assertSessionHas('success');
+        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $slot->id])
+            ->assertSessionHasErrors('assignment_id');
+        $this->actingAs($other)->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $slot->id])
+            ->assertSessionHas('success');
+        $this->assertSame(2, CashierShift::where('shift_assignment_id', $slot->id)->count());
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]);
+        $this->actingAs($manager)->put(route('admin.cashier-shifts.assignments.update', $slot), [
+            'shift_date' => now()->toDateString(), 'start_time' => '09:00', 'end_time' => '12:00',
+        ])->assertSessionHasErrors('assignment');
     }
 
     public function test_manager_can_review_closed_shift_activity_but_not_another_cinemas_shift(): void
@@ -89,7 +115,7 @@ class CashierShiftAssignmentTest extends TestCase
         $staff = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
         $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]);
         $remoteManager = User::factory()->create(['role' => 'manager', 'cinema_id' => $remote->id]);
-        $assignment = $this->assignment($cinema, $staff);
+        $assignment = $this->assignment($cinema);
         $shift = CashierShift::create(['cashier_id' => $staff->id, 'cinema_id' => $cinema->id,
             'shift_assignment_id' => $assignment->id, 'opening_cash' => 100000,
             'expected_cash' => 150000, 'closing_cash' => 150000, 'variance' => 0,
@@ -106,14 +132,46 @@ class CashierShiftAssignmentTest extends TestCase
         $this->actingAs($staff)->get(route('admin.cashier-shifts.show', $shift))->assertForbidden();
     }
 
+    public function test_history_filters_by_cinema_cashier_status_and_opening_dates_with_role_scope(): void
+    {
+        $first = $this->cinema('Rạp lọc A');
+        $second = $this->cinema('Rạp lọc B');
+        $staffA = User::factory()->create(['role' => 'staff', 'cinema_id' => $first->id]);
+        $staffB = User::factory()->create(['role' => 'staff', 'cinema_id' => $first->id]);
+        $staffC = User::factory()->create(['role' => 'staff', 'cinema_id' => $second->id]);
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $first->id]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $yesterday = now()->subDay();
+        $closedAtFirst = CashierShift::create(['cashier_id' => $staffA->id, 'cinema_id' => $first->id,
+            'opening_cash' => 0, 'opened_at' => $yesterday, 'closed_at' => $yesterday->copy()->addHour()]);
+        $openAtFirst = CashierShift::create(['cashier_id' => $staffB->id, 'cinema_id' => $first->id,
+            'opening_cash' => 0, 'opened_at' => now()]);
+        $closedAtSecond = CashierShift::create(['cashier_id' => $staffC->id, 'cinema_id' => $second->id,
+            'opening_cash' => 0, 'opened_at' => now(), 'closed_at' => now()]);
+
+        $this->actingAs($admin)->get(route('admin.cashier-shifts.index', [
+            'history_cinema_id' => $first->id, 'history_status' => 'closed',
+            'history_from' => $yesterday->toDateString(), 'history_to' => $yesterday->toDateString(),
+        ]))->assertOk()->assertSee('#'.$closedAtFirst->id.' ·')
+            ->assertDontSee('#'.$openAtFirst->id.' ·')->assertDontSee('#'.$closedAtSecond->id.' ·');
+        $this->actingAs($manager)->get(route('admin.cashier-shifts.index', [
+            'history_cinema_id' => $second->id, 'history_cashier_id' => $staffB->id, 'history_status' => 'open',
+        ]))->assertOk()->assertSee('#'.$openAtFirst->id.' ·')
+            ->assertDontSee('#'.$closedAtFirst->id.' ·')->assertDontSee('#'.$closedAtSecond->id.' ·');
+        $this->actingAs($staffA)->get(route('admin.cashier-shifts.index', [
+            'history_cashier_id' => $staffB->id,
+        ]))->assertOk()->assertSee('#'.$closedAtFirst->id.' ·')
+            ->assertDontSee('#'.$openAtFirst->id.' ·');
+    }
+
     private function cinema(string $name): Cinema
     {
         return Cinema::create(['name' => $name, 'address' => '1 Test', 'city' => 'HCM', 'status' => 'active']);
     }
 
-    private function assignment(Cinema $cinema, User $staff, ?string $date = null, string $start = '08:00', string $end = '12:00'): CashierShiftAssignment
+    private function assignment(Cinema $cinema, ?string $date = null, string $start = '08:00', string $end = '12:00'): CashierShiftAssignment
     {
-        return CashierShiftAssignment::create(['cinema_id' => $cinema->id, 'staff_id' => $staff->id,
+        return CashierShiftAssignment::create(['cinema_id' => $cinema->id,
             'shift_date' => $date ?: now()->toDateString(), 'start_time' => $start, 'end_time' => $end]);
     }
 }

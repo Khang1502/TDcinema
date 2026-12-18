@@ -89,7 +89,7 @@ class CashierShiftTest extends TestCase
     {
         $cinema = Cinema::create(['name' => 'Rạp nhập tiền đầu ca', 'address' => '1 Test', 'city' => 'HCM']);
         $cashier = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
-        $assignment = CashierShiftAssignment::create(['cinema_id' => $cinema->id, 'staff_id' => $cashier->id,
+        $assignment = CashierShiftAssignment::create(['cinema_id' => $cinema->id,
             'shift_date' => now()->toDateString(), 'start_time' => '08:00', 'end_time' => '22:00']);
         $this->actingAs($cashier);
 
@@ -113,7 +113,7 @@ class CashierShiftTest extends TestCase
     {
         $cinema = Cinema::create(['name' => 'Rạp thu ngân', 'address' => '1 Test', 'city' => 'HCM']);
         $cashier = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
-        $assignment = CashierShiftAssignment::create(['cinema_id' => $cinema->id, 'staff_id' => $cashier->id,
+        $assignment = CashierShiftAssignment::create(['cinema_id' => $cinema->id,
             'shift_date' => now()->toDateString(), 'start_time' => '08:00', 'end_time' => '22:00']);
         $product = FoodItem::create(['name' => 'Bắp ca', 'price' => 35000, 'status' => 'available']);
         $sale = ['sale_token' => (string) Str::uuid(), 'items' => [$product->id => 1], 'cash_received' => 50000];
