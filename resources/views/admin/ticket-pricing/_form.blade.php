@@ -18,7 +18,7 @@
         </select>
     </label>
     <label class="space-y-1 text-sm text-slate-300">Giá / mức điều chỉnh (đ)
-        <input class="{{ $input }}" type="number" min="0" step="0.01" name="amount" value="{{ old('amount', $rule?->amount ?? '0.00') }}" required>
+        <input class="{{ $input }}" type="number" min="0" max="99999999.99" step="0.01" name="amount" value="{{ old('amount', $rule?->amount ?? '0.00') }}" required>
     </label>
     <label class="space-y-1 text-sm text-slate-300">Ưu tiên (số lớn áp dụng trước)
         <input class="{{ $input }}" type="number" min="-10000" max="10000" name="priority" value="{{ old('priority', $rule?->priority ?? 0) }}">

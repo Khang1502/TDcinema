@@ -15,7 +15,7 @@
     <div class="grid md:grid-cols-2 gap-4">
         <div>
             <label class="block text-sm text-slate-300 mb-1">Giá (VND)</label>
-            <input type="number" step="1000" min="0" name="price" value="{{ old('price', $food->price ?? 0) }}" class="svc-input" required>
+            <input type="number" step="0.01" min="0" max="99999999.99" name="price" value="{{ old('price', $food->price ?? 0) }}" class="svc-input" required>
         </div>
         <div>
             <label class="block text-sm text-slate-300 mb-1">Trạng thái</label>

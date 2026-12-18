@@ -2,8 +2,10 @@
 @section('title', 'Quản lý header & website')
 @push('styles')<link rel="stylesheet" href="{{ asset('assets/css/admin/content-settings.css') }}?v={{ filemtime(public_path('assets/css/admin/content-settings.css')) }}">@endpush
 @push('styles')<link rel="stylesheet" href="{{ asset('assets/css/admin/header-settings.css') }}?v={{ filemtime(public_path('assets/css/admin/header-settings.css')) }}">@endpush
+@push('styles')<link rel="stylesheet" href="{{ asset('assets/css/admin/header-footer-tabs.css') }}?v={{ filemtime(public_path('assets/css/admin/header-footer-tabs.css')) }}">@endpush
 @section('content')
 <div class="content-settings header-settings"><div class="settings-heading"><div><span class="settings-kicker">NỘI DUNG WEBSITE</span><h1>Header & thông tin website</h1><p>Thương hiệu, menu và nội dung giới thiệu trên trang khách hàng.</p></div><a class="settings-button" href="{{ route('home') }}" target="_blank" rel="noopener">Xem website @include('admin.partials.icon',['name'=>'external-link','size'=>16])</a></div>
+@include('admin.header-footer.tabs', ['section' => 'header'])
 @if($errors->any())<div data-inline-notification class="settings-error" role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
 <form method="POST" action="{{ route('admin.header.update') }}" enctype="multipart/form-data">@csrf @method('PUT')
     <section class="settings-panel"><h2>Thương hiệu & tiện ích</h2><p class="settings-help">Thông tin xuất hiện trên đầu các trang khách hàng.</p><div class="settings-fields">

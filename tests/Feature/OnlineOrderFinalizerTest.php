@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Cinema;
 use App\Models\FoodItem;
 use App\Models\Movie;
+use App\Models\RefundRequest;
 use App\Models\Room;
 use App\Models\Seat;
 use App\Models\Showtime;
@@ -113,5 +114,87 @@ class OnlineOrderFinalizerTest extends TestCase
 
         $this->expectException(ValidationException::class);
         $service->finalize($checkout->withAmountVnd(1));
+    }
+
+    public function test_redeemed_stars_reduce_paid_amount_once_and_return_after_full_refund(): void
+    {
+        $original = $this->checkout();
+        $user = User::findOrFail($original->userId);
+        $user->forceFill(['points' => 1000, 'tier_points' => 0])->save();
+        $checkout = new OnlineCheckoutRequest($original->userId, $original->showtimeId,
+            $original->seatCodes, [], null, 99000, $original->idempotencyKey,
+            'momo', $original->holdToken, $original->holdExpiresAt, 10);
+
+        $service = app(OnlineOrderFinalizer::class);
+        $order = $service->finalize($checkout);
+        $this->assertSame($order->id, $service->finalize($checkout)->id);
+        $this->assertSame('99000.00', $order->total_amount);
+        $invoice = $order->invoices()->firstOrFail();
+        $this->assertSame(10, (int) $invoice->points_redeemed);
+        $this->assertSame(1000, (int) $invoice->redemption_discount_amount);
+        $this->assertSame(1089, (int) $user->fresh()->points);
+        $this->assertDatabaseCount('membership_transactions', 2);
+
+        $ticket = $order->tickets()->firstOrFail();
+        $payment = $order->payments()->firstOrFail();
+        $refund = RefundRequest::create([
+            'order_id' => $order->id, 'ticket_id' => $ticket->id,
+            'payment_id' => $payment->id, 'cinema_id' => $order->cinema_id,
+            'amount' => '99000.00', 'status' => 'approved', 'reason' => 'Suất chiếu bị hủy',
+        ]);
+        app(\App\Services\MembershipService::class)->reverseForRefund($refund, $user);
+
+        $this->assertSame(10, (int) $refund->fresh()->points_restored);
+        $this->assertSame(1000, (int) $user->fresh()->points);
+        $this->assertDatabaseCount('membership_transactions', 3);
+    }
+
+    public function test_redeeming_more_stars_than_available_never_creates_an_order(): void
+    {
+        $original = $this->checkout();
+        $checkout = new OnlineCheckoutRequest($original->userId, $original->showtimeId,
+            $original->seatCodes, [], null, 99000, $original->idempotencyKey,
+            'momo', $original->holdToken, $original->holdExpiresAt, 10);
+
+        $this->expectException(ValidationException::class);
+        try {
+            app(OnlineOrderFinalizer::class)->finalize($checkout);
+        } finally {
+            $this->assertDatabaseCount('orders', 0);
+            $this->assertDatabaseCount('membership_transactions', 0);
+        }
+    }
+
+    public function test_partial_ticket_and_food_refunds_restore_all_redeemed_stars_without_double_credit(): void
+    {
+        $original = $this->checkout();
+        $user = User::findOrFail($original->userId);
+        $user->forceFill(['points' => 1000, 'tier_points' => 0])->save();
+        $checkout = new OnlineCheckoutRequest($original->userId, $original->showtimeId,
+            $original->seatCodes, $original->comboItems, null, 119000,
+            $original->idempotencyKey, 'momo', $original->holdToken, $original->holdExpiresAt, 10);
+        $order = app(OnlineOrderFinalizer::class)->finalize($checkout);
+        $ticket = $order->tickets()->firstOrFail();
+        $food = $order->foodOrders()->firstOrFail();
+        $payments = $order->payments()->get()->keyBy(fn ($payment) => $payment->ticket_id ? 'ticket' : 'food');
+
+        $ticketRefund = RefundRequest::create([
+            'order_id' => $order->id, 'ticket_id' => $ticket->id,
+            'payment_id' => $payments['ticket']->id, 'cinema_id' => $order->cinema_id,
+            'amount' => $payments['ticket']->amount, 'status' => 'approved', 'reason' => 'Hoàn một phần',
+        ]);
+        app(\App\Services\MembershipService::class)->reverseForRefund($ticketRefund, $user);
+        $this->assertGreaterThan(0, $ticketRefund->fresh()->points_restored);
+        $this->assertLessThan(10, $ticketRefund->fresh()->points_restored);
+
+        $foodRefund = RefundRequest::create([
+            'order_id' => $order->id, 'food_order_id' => $food->id,
+            'payment_id' => $payments['food']->id, 'cinema_id' => $order->cinema_id,
+            'amount' => $payments['food']->amount, 'status' => 'approved', 'reason' => 'Hoàn phần còn lại',
+        ]);
+        app(\App\Services\MembershipService::class)->reverseForRefund($foodRefund, $user);
+        $this->assertSame(10, (int) $ticketRefund->fresh()->points_restored
+            + (int) $foodRefund->fresh()->points_restored);
+        $this->assertSame(1000, (int) $user->fresh()->points);
     }
 }

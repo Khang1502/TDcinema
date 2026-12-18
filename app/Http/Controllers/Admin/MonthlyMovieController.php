@@ -37,8 +37,8 @@ class MonthlyMovieController extends Controller
     public function updateSettings(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'min_rating' => ['required', 'numeric', 'min:0.1', 'max:5'],
-            'min_reviews' => ['required', 'integer', 'min:0', 'max:1000000'],
+            'min_rating' => ['required', 'numeric', 'min:0.1', 'max:5', 'regex:/\A[0-9]+(?:\.[0-9]+)?\z/'],
+            'min_reviews' => ['required', 'integer', 'between:1,1000000'],
         ]);
 
         MonthlyMovieSetting::updateOrCreate(['id' => 1], $data);
@@ -52,11 +52,15 @@ class MonthlyMovieController extends Controller
             throw ValidationException::withMessages(['movie' => 'Chỉ phim đang chiếu mới có thể quản lý ở mục này.']);
         }
 
-        $movie->update($request->validate([
-            'rating_avg' => ['required', 'numeric', 'min:0', 'max:5'],
+        $data = $request->validate([
+            'rating_avg' => ['required', 'numeric', 'min:0', 'max:5', 'regex:/\A[0-9]+(?:\.[0-9]+)?\z/'],
             'review_count' => ['required', 'integer', 'min:0', 'max:1000000'],
             'is_monthly_featured' => ['required', 'boolean'],
-        ]));
+        ]);
+        if ((float) $data['rating_avg'] > 0 && (int) $data['review_count'] === 0) {
+            throw ValidationException::withMessages(['rating_avg' => 'Phim cần có lượt đánh giá trước khi đặt điểm đánh giá.']);
+        }
+        $movie->update($data);
 
         return redirect()->back()->with('success', 'Đã cập nhật phim '.$movie->title.' trong mục Phim hay tháng.');
     }

@@ -1,10 +1,9 @@
 .shift-page{width:100%;max-width:1480px;margin:0 auto}
 .shift-page .ad-heading{margin-bottom:24px}
 .shift-page .ad-heading p{font-size:13px;max-width:620px}
+.shift-page__report-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 .shift-page .ad-button{min-height:44px;font-size:13px;padding:10px 16px}
 .shift-page .ad-panel{margin-bottom:20px}
-.shift-page__layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.85fr);gap:20px;align-items:start;margin-bottom:20px}
-.shift-page__layout .ad-panel{height:100%;margin-bottom:0}
 .shift-page__title{display:flex;align-items:center;gap:15px;min-width:0}
 .shift-page__title>div{min-width:0}
 .shift-page__icon{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:13px;background:#173653;border:1px solid #2c5677;color:#9bd4ff}
@@ -21,16 +20,10 @@
 .shift-page__field textarea{resize:vertical;min-height:80px}
 .shift-page__field select{color-scheme:dark}
 .shift-page__field :is(input,textarea,select):focus-visible{outline:3px solid #8bc6fb;outline-offset:2px;border-color:#8bc6fb}
+.shift-page__field input[aria-invalid="true"]{border-color:#ff7474;box-shadow:0 0 0 2px rgba(255,116,116,.22)}
 .shift-page__form .ad-button{justify-self:start;min-width:180px}
 .shift-page__assigned{display:flex;justify-content:space-between;gap:16px;margin:0;padding:13px 15px;border:1px solid #324b64;border-radius:10px;background:#10243a;color:#a6bfd9;font-size:13px}
 .shift-page__assigned strong{color:#e8f5ff;text-align:right}
-.shift-page__guide{background:linear-gradient(155deg,#112b43,#0d1c2f 70%)}
-.shift-page__guide h2{font-size:20px;max-width:300px;margin-top:11px}
-.shift-page__guide ol{list-style:none;padding:0;margin:24px 0 0;display:grid;gap:0}
-.shift-page__guide li{display:flex;gap:14px;padding:16px 0;border-top:1px solid #29445e}
-.shift-page__guide li>span{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:9px;background:#173b52;color:#8ed8d4;font-size:12px;font-weight:750}
-.shift-page__guide strong{display:block;color:#e7f2ff;font-size:14px;margin:1px 0 5px}
-.shift-page__guide p{margin:0;color:#91abc8;font-size:12px;line-height:1.6}
 .shift-page__figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:24px 0 0}
 .shift-page__figures div{padding:18px;border:1px solid #31465e;border-radius:12px;background:#11233a;min-width:0}
 .shift-page__figures dt{color:#a9bfd7;font-size:12px;line-height:1.5}
@@ -53,10 +46,20 @@
 .shift-page th{background:#13283e;color:#a9c4df;font-size:11px;font-weight:700;white-space:nowrap}
 .shift-page td{color:#e5f0fc;font-size:12px;line-height:1.6}
 .shift-page td small{display:block;color:#a5bed8;margin-top:4px}
+.shift-page__order-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.shift-page__order-links:empty{display:none}
+.shift-page__order-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 10px;border:1px solid;border-radius:8px;font-size:12px;font-weight:750;line-height:1.3;text-decoration:none;white-space:nowrap;transition:background .18s ease,border-color .18s ease,transform .18s ease}
+.shift-page__order-link--ticket{border-color:#527fac;color:#d7ebff;background:#173451}
+.shift-page__order-link--food{border-color:#a57b3d;color:#ffe3a7;background:#3b2d1e}
+.shift-page__order-link:hover{color:#fff;transform:translateY(-1px)}
+.shift-page__order-link--ticket:hover{border-color:#8bc6fb;background:#28557a}
+.shift-page__order-link--food:hover{border-color:#f2bd68;background:#624525}
+.shift-page__order-link:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .shift-page__filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:20px}
 .shift-page__filters .shift-page__field{min-width:220px;flex:1}
 .shift-page__filters .shift-page__assigned{min-width:220px;flex:1;min-height:48px;align-items:center}
 .shift-page__schedule-grid{display:grid;grid-template-columns:minmax(260px,.85fr) minmax(0,1.15fr);gap:28px;margin-top:24px;padding-top:24px;border-top:1px solid #29425a}
+.shift-page__schedule-grid--list-only{grid-template-columns:minmax(0,1fr)}
 .shift-page__schedule-grid h3{font-size:16px;color:#e9f3ff;margin:0}
 .shift-page__schedule-form .shift-page__form{margin-top:18px}
 .shift-page__schedule-form .shift-page__form .shift-page__note{margin:0}
@@ -77,7 +80,21 @@
 .shift-page__activity{display:grid;gap:5px;padding:14px 0;border-top:1px solid #29425a;color:#e5f0fc;font-size:13px}
 .shift-page__activity:first-of-type{margin-top:17px}
 .shift-page__activity span{color:#a9bfd7;font-size:12px}
-@media(max-width:980px){.shift-page__layout{grid-template-columns:1fr}.shift-page__layout .ad-panel{height:auto}.shift-page__figures{grid-template-columns:repeat(2,minmax(0,1fr))}.shift-page__current .shift-page__form{grid-template-columns:1fr}}
+.shift-page__bank-refunds{display:grid;gap:12px;margin-top:18px}
+.shift-page__bank-refund{display:grid;grid-template-columns:minmax(220px,1fr) minmax(320px,1.2fr);align-items:center;gap:24px;padding:18px;border:1px solid #365371;border-radius:12px;background:#10243a}
+.shift-page__bank-refund-info,.shift-page__bank-refund-evidence{display:grid;gap:5px;min-width:0}
+.shift-page__bank-refund-info strong,.shift-page__bank-refund-evidence strong{color:#eef6ff;overflow-wrap:anywhere}
+.shift-page__bank-refund-info span{color:#79d6ac;font-weight:700}
+.shift-page__bank-refund-info .shift-page__bank-refund-code{color:#a8d6f2;font-size:12px}
+.shift-page__bank-refund-code strong{color:#fff;font-size:15px;letter-spacing:.05em;user-select:all}
+.shift-page__bank-refund-info small,.shift-page__bank-refund-evidence small,.shift-page__bank-refund-evidence>span{color:#a9bfd7;line-height:1.5}
+.shift-page__bank-refund-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px;min-width:0}
+.shift-page__bank-refund-form .ad-button{grid-column:1/-1;justify-self:start}
+@media(max-width:980px){.shift-page__figures{grid-template-columns:repeat(2,minmax(0,1fr))}.shift-page__current .shift-page__form{grid-template-columns:1fr}}
 @media(max-width:980px){.shift-page__schedule-grid,.shift-page__activity-grid{grid-template-columns:1fr}}
+@media(max-width:850px){.shift-page__bank-refund{grid-template-columns:1fr}}
+@media(max-width:600px){.shift-page__bank-refund-form{grid-template-columns:1fr}}
 @media(max-width:600px){.shift-page .ad-heading{align-items:stretch}.shift-page .ad-actions{width:100%}.shift-page .ad-actions .ad-button{flex:1}.shift-page__head{align-items:flex-start}.shift-page__figures{grid-template-columns:1fr}.shift-page__form .ad-button{width:100%}.shift-page__assigned{flex-direction:column;gap:5px}.shift-page__assigned strong{text-align:left}}
+@media(max-width:600px){.shift-page__report-actions{justify-content:stretch}.shift-page__report-actions .ad-button{flex:1;justify-content:center}}
 @media(max-width:600px){.shift-page__assignment{align-items:flex-start;flex-direction:column}.shift-page__time-row{grid-template-columns:1fr}}
+.shift-page__payouts,.shift-page__live{margin-top:22px}.shift-page__payout-list{display:grid;gap:10px;margin-top:16px}.shift-page__payout-list article{display:flex;align-items:center;gap:16px;padding:14px 16px;border:1px solid #365371;border-radius:11px;background:#112940}.shift-page__payout-list article>div{flex:1;min-width:0}.shift-page__payout-list strong,.shift-page__payout-list small{display:block}.shift-page__payout-list small{margin-top:5px;color:#9db9d4;font-size:11px;overflow-wrap:anywhere}.shift-page__payout-list b{color:#f2c58a;white-space:nowrap}.shift-page__payout-list .ad-button{flex:none}@media(max-width:650px){.shift-page__payout-list article{align-items:flex-start;flex-wrap:wrap}.shift-page__payout-list article>div{flex-basis:100%}}

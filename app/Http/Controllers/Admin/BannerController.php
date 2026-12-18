@@ -122,7 +122,7 @@ class BannerController extends Controller
     private function validated(Request $request, ?Banner $banner = null): array
     {
         $data = $request->validate([
-            'title' => ['required', 'string', 'max:150'],
+            'title' => ['required', 'string', 'max:150', new \App\Rules\StartsWithLetterOrNumber()],
             'placement' => ['sometimes', 'required', Rule::in(array_keys(Banner::PLACEMENTS))],
             'image_source' => ['required', Rule::in(['upload', 'movie', 'cinema'])],
             'image' => [Rule::requiredIf(!$banner && $request->input('image_source') === 'upload'), 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],

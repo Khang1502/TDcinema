@@ -6,6 +6,7 @@ use App\Models\{Seat, Showtime, TicketPriceRule, User};
 use App\Support\MoneyAmount;
 use App\Support\VietnamHolidayCalendar;
 use Carbon\CarbonInterface;
+use Illuminate\Validation\ValidationException;
 
 class TicketPricingService
 {
@@ -56,11 +57,18 @@ class TicketPricingService
             $applied[] = $rule->id;
         }
 
+        $finalPrice = max(0, $base + $seatSurcharge + $adjustment);
+        if ($finalPrice > 9_999_999_999) {
+            throw ValidationException::withMessages([
+                'amount' => 'Giá vé sau khi áp dụng bảng giá vượt giới hạn lưu trữ. Hãy điều chỉnh giá hoặc quy tắc giá.',
+            ]);
+        }
+
         return [
             'base_price' => $base,
             'seat_surcharge' => $seatSurcharge,
             'rule_adjustment' => $adjustment,
-            'final_price' => max(0, $base + $seatSurcharge + $adjustment),
+            'final_price' => $finalPrice,
             'rule_ids' => $applied,
         ];
     }

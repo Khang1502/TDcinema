@@ -18,7 +18,7 @@ class PaymentMethod extends Model
         'fundiin' => ['name'=>'Fundiin', 'description'=>'Lựa chọn trả sau Fundiin.', 'is_online'=>true, 'is_enabled'=>true],
         'vnpay' => ['name'=>'VNPay', 'description'=>'Thanh toán qua VNPay và QR ngân hàng.', 'is_online'=>true, 'is_enabled'=>false],
         'cash' => ['name'=>'Tiền mặt', 'description'=>'Thanh toán khi nhân viên tạo vé tại quầy.', 'is_online'=>false, 'is_enabled'=>true],
-        'bank_transfer' => ['name'=>'Chuyển khoản', 'description'=>'Quét VietQR tại quầy và chuyển đúng số tiền cần thanh toán.', 'is_online'=>false, 'is_enabled'=>false],
+        'bank_transfer' => ['name'=>'Ngân hàng', 'description'=>'Quét VietQR tại quầy và chuyển đúng số tiền cần thanh toán.', 'is_online'=>false, 'is_enabled'=>false],
     ];
 
     protected $fillable = ['code', 'name', 'description', 'instructions', 'badge', 'sort_order', 'is_online', 'is_enabled', 'logo_path',

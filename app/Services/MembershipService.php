@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\{Invoice, MembershipLevel, MembershipSetting, MembershipTransaction, Promotion, RefundRequest, Ticket, User};
+use App\Models\{Invoice, MembershipLevel, MembershipSetting, MembershipTransaction, Order, Promotion, RefundRequest, Ticket, User};
 use App\Support\MoneyAmount;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -63,6 +63,42 @@ class MembershipService
     {
         if ($user->role !== 'customer' || ! $this->settings()->is_enabled) return 0;
         return (int) round(max(0, $total) * min(100, max(0, $this->levelFor($user->tierScore())?->discount_percent ?? 0)) / 100);
+    }
+
+    /** @return array{points:int, discount:int, amount_due:int} */
+    public function redemptionQuote(User $user, int $points, int $amountDue): array
+    {
+        if ($points < 0 || $amountDue < 0 || $user->role !== 'customer') {
+            throw ValidationException::withMessages(['redeem_points' => 'Số Stars muốn đổi không hợp lệ.']);
+        }
+        if ($points === 0) {
+            return ['points' => 0, 'discount' => 0, 'amount_due' => $amountDue];
+        }
+        $settings = $this->settings();
+        if (! $settings->is_enabled || ! $settings->redemption_enabled) {
+            throw ValidationException::withMessages(['redeem_points' => 'Tính năng đổi Stars đang tạm dừng.']);
+        }
+        $value = max(1, (int) $settings->redeem_value_vnd);
+        // Keep at least one đồng payable so a real transaction and refund trail exist.
+        $maximum = min(max(0, (int) $user->points), intdiv(max(0, $amountDue - 1), $value));
+        if ($points > $maximum) {
+            throw ValidationException::withMessages(['redeem_points' => 'Số Stars vượt số dư hoặc giá trị đơn có thể giảm.']);
+        }
+
+        return ['points' => $points, 'discount' => $points * $value,
+            'amount_due' => $amountDue - $points * $value];
+    }
+
+    public function redeem(User $user, int $points, Order $order): void
+    {
+        if ($points === 0) return;
+        $member = User::whereKey($user->id)->where('role', 'customer')->lockForUpdate()->firstOrFail();
+        $this->redemptionQuote($member, $points,
+            (int) round((float) $order->total_amount + $points * (int) $this->settings()->redeem_value_vnd));
+        $balance = (int) $member->points - $points;
+        $member->forceFill(['points' => $balance])->save();
+        MembershipTransaction::create(['user_id' => $member->id, 'points' => -$points,
+            'balance_after' => $balance, 'description' => 'Đổi Stars cho đơn #'.$order->id]);
     }
 
     public function award(Invoice $invoice): int
@@ -127,8 +163,14 @@ class MembershipService
             ? max(0, $tierEarned - min($tierEarned, $targetEarned) - $alreadyTierReversed) : 0;
         $targetEarned = min((int) $invoice->points_earned, $targetEarned);
         $reversal = max(0, (int) $invoice->points_earned - $targetEarned - $alreadyReversed);
-        $deducted = min((int) $user->points, $reversal);
-        $balance = (int) $user->points - $deducted;
+        $redeemed = (int) ($invoice->points_redeemed ?? 0);
+        $alreadyRestored = (int) (clone $refunds)->whereKeyNot($refund->id)->sum('points_restored');
+        $targetRestored = $invoiceCents > 0
+            ? min($redeemed, intdiv($redeemed * $totalRefundedCents, $invoiceCents)) : 0;
+        $restored = max(0, $targetRestored - $alreadyRestored);
+        $available = (int) $user->points + $restored;
+        $deducted = min($available, $reversal);
+        $balance = $available - $deducted;
         $tierBalance = $tierReady
             ? (int) ($user->tier_points ?? $user->points) - $tierReversal : $balance;
         $spentReversedCents = min(max(0, MoneyAmount::toCents((string) $user->total_spent)),
@@ -140,14 +182,15 @@ class MembershipService
                 MoneyAmount::toCents((string) $user->total_spent) - $spentReversedCents))];
         if ($tierReady) $changes['tier_points'] = $tierBalance;
         $user->forceFill($changes)->save();
-        $refundChanges = ['points_reversed'=>$reversal,
+        $refundChanges = ['points_reversed'=>$reversal, 'points_restored'=>$restored,
             'spent_reversed'=>MoneyAmount::fromCents($spentReversedCents)];
         if ($tierReady) $refundChanges['tier_points_reversed'] = $tierReversal;
         $refund->update($refundChanges);
         MembershipTransaction::create(['user_id'=>$user->id, 'refund_request_id'=>$refund->id,
-            'actor_id'=>$actor->id, 'points'=>-$deducted, 'balance_after'=>$balance,
-            'description'=>$ticket ? 'Điều chỉnh Stars do hoàn vé #'.$ticket->id
-                : 'Điều chỉnh Stars do hoàn bắp nước #'.$refund->food_order_id]);
+            'actor_id'=>$actor->id, 'points'=>$restored-$deducted, 'balance_after'=>$balance,
+            'description'=>($ticket ? 'Điều chỉnh Stars do hoàn vé #'.$ticket->id
+                : 'Điều chỉnh Stars do hoàn bắp nước #'.$refund->food_order_id)
+                .($restored ? " · trả lại {$restored} Stars đã đổi" : '')]);
     }
 
     public function adjust(User $member, int $points, string $reason, User $actor): void

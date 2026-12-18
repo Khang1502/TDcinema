@@ -26,7 +26,7 @@ class TicketExpiryService
 
         $noShows = $this->supportsNoShowStatus()
             ? (clone $overdue)->wherePaidCapture()
-                ->update(['status' => 'no_show', 'active_claim' => 1, 'cancellation_reason' => null])
+                ->update(['status' => 'no_show', 'active_claim' => 1, 'cancellation_reason' => Ticket::EXPIRED_REASON])
             : 0;
 
         $cancelled = $overdue

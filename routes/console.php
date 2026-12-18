@@ -16,7 +16,7 @@ Artisan::command('inspire', function () {
 
 Artisan::command('tickets:expire', function () {
     $count = app(TicketExpiryService::class)->expireOverdue();
-    $this->info("Đã chuyển {$count} vé quá hạn vào mục đã hủy.");
+    $this->info("Đã xử lý {$count} vé quá hạn suất chiếu.");
 })->purpose('Hủy các vé chưa check-in sau khi suất chiếu kết thúc');
 
 Schedule::command('tickets:expire')->everyMinute()->withoutOverlapping();

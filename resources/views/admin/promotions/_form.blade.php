@@ -18,7 +18,7 @@
     <div class="grid md:grid-cols-2 gap-4">
         <div>
             <label class="block text-sm text-slate-300 mb-1">Mã</label>
-            <input type="text" name="code" value="{{ old('code', $promotion->code ?? '') }}" class="promo-input" required>
+            <input type="text" name="code" value="{{ old('code', $promotion->code ?? '') }}" maxlength="50" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" autocapitalize="characters" class="promo-input" required>
         </div>
         <div>
             <label class="block text-sm text-slate-300 mb-1">Loại</label>

@@ -13,6 +13,7 @@
         </div>
     </div>
     <nav class="side-menu" aria-label="Tài khoản">
+        <a href="{{ route('customer.dashboard') }}" @class(['active' => ($active ?? '') === 'dashboard'])>Tổng quan tài khoản</a>
         <a href="{{ route('profile.edit') }}" @class(['active' => ($active ?? '') === 'profile'])>Thông tin cá nhân</a>
         <a href="{{ route('customer.membership') }}" @class(['active' => ($active ?? '') === 'membership'])>Thành viên & quyền lợi</a>
         <a href="{{ route('customer.tickets') }}" @class(['active' => ($active ?? '') === 'tickets'])>Lịch sử đặt vé</a>

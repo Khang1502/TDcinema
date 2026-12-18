@@ -15,7 +15,7 @@ class AdminIconsTest extends TestCase
         $response = $this->actingAs(User::factory()->create(['role'=>'admin']))->get(route('admin.dashboard'))->assertOk();
         $dom = new \DOMDocument(); @$dom->loadHTML('<?xml encoding="UTF-8">'.$response->getContent());
         $xpath = new \DOMXPath($dom);
-        foreach (['admin.header.edit'=>'panel-top','admin.footer.edit'=>'panel-bottom','admin.rooms.index'=>'projector','admin.seats.index'=>'armchair','admin.promotions.index'=>'tags','admin.membership.index'=>'crown','admin.permissions.index'=>'shield-check','admin.reports.index'=>'chart-no-axes-combined'] as $route=>$name) {
+        foreach (['admin.header-footer.index'=>'panel-top','admin.rooms.index'=>'projector','admin.seats.index'=>'armchair','admin.promotions.index'=>'tags','admin.membership.index'=>'crown','admin.permissions.index'=>'shield-check','admin.reports.index'=>'chart-no-axes-combined'] as $route=>$name) {
             $url = route($route);
             $nodes = $xpath->query('//nav//a[@href="'.$url.'"]//svg[@data-admin-icon="'.$name.'"]');
             $this->assertSame(1,$nodes->length,$route.' has the correct icon');

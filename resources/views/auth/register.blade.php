@@ -18,7 +18,7 @@
 
         <div class="mt-4">
             <x-input-label for="phone" :value="__('Số điện thoại')" />
-            <x-text-input id="phone" class="block mt-1 w-full" type="tel" name="phone" :value="old('phone')" maxlength="20" autocomplete="tel" />
+            <x-text-input id="phone" class="block mt-1 w-full" type="tel" name="phone" :value="old('phone')" inputmode="numeric" pattern="[0-9]*" maxlength="20" autocomplete="tel" />
             <x-input-error :messages="$errors->registration->get('phone')" class="mt-2" />
         </div>
 

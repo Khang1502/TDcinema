@@ -124,6 +124,14 @@ class OnlineOrderFinalizer
             $memberLevel = $this->membership->levelFor($member->tierScore());
             $quote = $this->promotions->quote($promotion, $member, $ticketTotal, $comboTotal,
                 $showtime->room->cinema_id);
+            $redemption = $this->membership->redemptionQuote($member, $request->redeemPoints,
+                $quote['amount_due']);
+            if ($redemption['points'] > 0) {
+                $originalDue = $quote['amount_due'];
+                $quote['amount_due'] = $redemption['amount_due'];
+                $quote['ticket_due'] = round($quote['amount_due'] * $quote['ticket_due'] / max(1, $originalDue), 2);
+                $quote['food_due'] = round($quote['amount_due'] - $quote['ticket_due'], 2);
+            }
             if ($quote['amount_due'] !== $request->amountVnd) {
                 throw ValidationException::withMessages([
                     'price' => 'Giá vé hoặc ưu đãi đã thay đổi. Vui lòng xem lại số tiền và xác nhận lại.',
@@ -178,11 +186,14 @@ class OnlineOrderFinalizer
                 'membership_level_name' => $quote['member_discount'] > 0 ? $memberLevel?->name : null,
                 'membership_discount' => $quote['member_discount'],
                 'promotion_discount_amount' => $quote['promotion_discount'],
+                'points_redeemed' => $redemption['points'],
+                'redemption_discount_amount' => $redemption['discount'],
                 'promotion_stacked' => $promotion?->stack_with_membership,
             ]);
             if ($promotion) {
                 $this->promotions->consume($promotion, $quote['promotion_discount']);
             }
+            $this->membership->redeem($member, $redemption['points'], $order);
             $this->membership->award($invoice);
 
             if ($comboTotal > 0) {

@@ -21,7 +21,7 @@
                 @if(session('success'))<p role="status" class="ticket-meta">{{ session('success') }}</p>@endif
                 @error('ticket')<p role="alert" class="ticket-meta" style="color:#b42318">{{ $message }}</p>@enderror
                 <div class="tab-bar">
-                    <a href="#" class="active">Chi tiết lịch sử đặt vé</a>
+                    <span class="active" aria-current="page">Chi tiết lịch sử đặt vé</span>
                     <a href="{{ route('customer.membership') }}#stars-history">Lịch sử Stars</a>
                     <a href="{{ route('customer.gifts') }}">Quà tặng & ưu đãi</a>
                 </div>
@@ -46,10 +46,10 @@
                                 $statusLabel = 'Chờ check-in';
                                 if ($showtimeCancelled) { $statusBadge = 'badge-danger'; $statusLabel = 'Suất chiếu đã hủy'; }
                                 elseif ($usedCount === $booking->tickets->count()) { $statusBadge = 'badge-success'; $statusLabel = 'Đã check-in toàn bộ'; }
-                                elseif ($usedCount > 0) { $statusBadge = ($noShowCount || $expiredCount) ? 'badge-danger' : 'badge-info'; $statusLabel = 'Đã check-in '.$usedCount.'/'.$booking->tickets->count().' ghế'.($noShowCount ? ' · '.$noShowCount.' không đến' : '').($expiredCount ? ' · '.$expiredCount.' quá hạn' : ''); }
-                                elseif ($noShowCount === $booking->tickets->count()) { $statusBadge = 'badge-danger'; $statusLabel = 'Không đến'; }
-                                elseif ($cancelledCount === $booking->tickets->count()) { $statusBadge = 'badge-danger'; $statusLabel = $expiredCount ? 'Quá hạn' : 'Đã hủy'; }
-                                elseif ($noShowCount > 0) { $statusBadge = 'badge-danger'; $statusLabel = $noShowCount.' ghế không đến'; }
+                                elseif ($usedCount > 0) { $statusBadge = ($noShowCount || $expiredCount) ? 'badge-danger' : 'badge-info'; $statusLabel = 'Đã check-in '.$usedCount.'/'.$booking->tickets->count().' ghế'.(($noShowCount || $expiredCount) ? ' · '.($noShowCount + $cancelledCount).' vé hết hiệu lực' : ''); }
+                                elseif ($noShowCount === $booking->tickets->count()) { $statusBadge = 'badge-danger'; $statusLabel = 'Đã hủy · Quá hạn suất chiếu'; }
+                                elseif ($cancelledCount === $booking->tickets->count()) { $statusBadge = 'badge-danger'; $statusLabel = $expiredCount ? 'Đã hủy · Quá hạn suất chiếu' : 'Đã hủy'; }
+                                elseif ($noShowCount > 0) { $statusBadge = 'badge-danger'; $statusLabel = $noShowCount.' vé đã hủy vì quá hạn'; }
                                 elseif ($readyCount === 0) { $statusLabel = 'Chưa sẵn sàng check-in'; }
                                 $bookingTotal = $booking->tickets->sum(fn ($item) => (float) ($item->paidAmount() ?? $item->payment?->amount ?? $item->price));
                                 $foodOrders = $booking->tickets->flatMap(fn ($item) => $item->foodOrders)->unique('id');
@@ -75,7 +75,7 @@
                                             </div>
                                             <h3>{{ $movie->title ?? 'Vé phim' }}</h3>
                                             <div class="ticket-meta">Rạp: {{ $ticket->showtime->room->cinema->name ?? '' }}</div>
-                                            @if($booking->checkin_code)
+                                            @if($booking->checkin_code && ($readyCount > 0 || ($noShowCount === 0 && $expiredCount === 0)))
                                                 <div class="ticket-meta">Mã check-in chung: <strong>{{ $booking->checkin_code }}</strong></div>
                                             @else
                                                 <div class="ticket-meta">Mã check-in chưa sẵn sàng. Vui lòng liên hệ rạp.</div>
@@ -85,7 +85,7 @@
                                             <div class="booking-seats" aria-label="Trạng thái từng ghế">
                                                 @foreach($booking->tickets as $bookingTicket)
                                                     <span class="booking-seat {{ $bookingTicket->status === 'used' ? 'is-used' : (in_array($bookingTicket->status, ['cancelled', 'no_show'], true) ? 'is-cancelled' : '') }}">
-                                                        {{ $bookingTicket->seat?->seat_row }}{{ $bookingTicket->seat?->seat_number }} · {{ $bookingTicket->status === 'used' ? 'Đã check-in' : ($showtimeCancelled ? 'Suất chiếu đã hủy' : ($bookingTicket->status === 'no_show' ? 'Không đến' : ($bookingTicket->cancellation_reason === \App\Models\Ticket::EXPIRED_REASON ? 'Quá hạn' : ($bookingTicket->status === 'cancelled' ? 'Đã hủy' : ($bookingTicket->paidCapture() === null ? 'Chưa thanh toán' : ($bookingTicket->status === 'confirmed' ? 'Chưa check-in' : 'Chờ xác nhận')))))) }}
+                                                        {{ $bookingTicket->seat?->seat_row }}{{ $bookingTicket->seat?->seat_number }} · {{ $bookingTicket->status === 'used' ? 'Đã check-in' : ($showtimeCancelled ? 'Suất chiếu đã hủy' : ($bookingTicket->status === 'no_show' || $bookingTicket->cancellation_reason === \App\Models\Ticket::EXPIRED_REASON ? 'Đã hủy vì quá hạn suất chiếu' : ($bookingTicket->status === 'cancelled' ? 'Đã hủy' : ($bookingTicket->paidCapture() === null ? 'Chưa thanh toán' : ($bookingTicket->status === 'confirmed' ? 'Chưa check-in' : 'Chờ xác nhận'))))) }}
                                                     </span>
                                                 @endforeach
                                             </div>
@@ -104,8 +104,8 @@
                                                 data-room="{{ $ticket->showtime->room->name ?? '' }}"
                                                 data-time="{{ \Carbon\Carbon::parse($ticket->showtime->start_time)->format('H:i - l, d/m/Y') }}"
                                                 data-seat="{{ $seatLabels }}"
-                                                data-code="{{ $booking->checkin_code }}"
-                                                data-qr="{{ $booking->qr_data_uri }}"
+                                                data-code="{{ $readyCount > 0 || ($noShowCount === 0 && $expiredCount === 0) ? $booking->checkin_code : '' }}"
+                                                data-qr="{{ $readyCount > 0 || ($noShowCount === 0 && $expiredCount === 0) ? $booking->qr_data_uri : '' }}"
                                                 data-note="{{ $showtimeCancelled ? 'Suất chiếu đã hủy. Vui lòng liên hệ rạp để được xử lý hoàn tiền.' : ($readyCount ? 'Xuất trình mã QR này để check-in các ghế còn lại.' : 'Lượt đặt không còn ghế nào sẵn sàng check-in.') }}"
                                                 data-poster="{{ $poster }}"
                                                 data-price="{{ number_format($bookingTotal, 0, ',', '.') }}đ"

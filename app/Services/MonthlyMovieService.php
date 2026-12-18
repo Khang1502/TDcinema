@@ -16,7 +16,7 @@ class MonthlyMovieService
             ->where('status', 'now_showing')
             ->where('is_monthly_featured', true)
             ->where('rating_avg', '>=', $settings->min_rating)
-            ->where('review_count', '>=', $settings->min_reviews);
+            ->where('review_count', '>=', max(1, $settings->min_reviews));
     }
 
     public function rankedQuery(?MonthlyMovieSetting $settings = null): Builder

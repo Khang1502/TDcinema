@@ -42,10 +42,13 @@ class AdminPaymentMethodTest extends TestCase
     public function test_default_catalog_and_admin_navigation_keep_online_and_counter_methods_separate(): void
     {
         $this->assertDatabaseCount('payment_methods', 9);
+        $this->assertSame('Ngân hàng', $this->method('bank_transfer')->name);
+        $this->assertSame('Ngân hàng', PaymentMethod::labels()['bank_transfer']);
         $this->assertSame(['onepay','shopeepay','momo','zalopay','payoo','fundiin'], PaymentMethod::onlineCodes());
         $this->actingAs(User::factory()->create(['role'=>'admin']))->get(route('admin.payment-methods.index'))->assertOk()
             ->assertSee('Thanh toán trực tuyến')->assertSee('Thanh toán tại quầy')->assertSee('Chỉnh sửa MoMo')
-            ->assertSee('Thêm phương thức')->assertSee(asset('assets/images/payment-methods/momo.svg'));
+            ->assertSee('Thêm phương thức')->assertSee('Ngân hàng')
+            ->assertSee(asset('assets/images/payment-methods/momo.svg'));
         $this->get(route('admin.payment-methods.create'))->assertOk()->assertSee('Mã phương thức');
         $this->get(route('admin.payment-methods.edit', $this->method('momo')))->assertOk()->assertSee('Mã phương thức');
     }

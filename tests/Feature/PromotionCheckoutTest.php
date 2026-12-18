@@ -74,6 +74,40 @@ class PromotionCheckoutTest extends TestCase
         $this->assertDatabaseCount('food_orders', 0);
     }
 
+    public function test_demo_checkout_redeems_stars_and_shows_separate_discount_on_receipt(): void
+    {
+        $showtime = $this->booking();
+        $customer = auth()->user();
+        $customer->forceFill(['points' => 100, 'tier_points' => 0])->save();
+
+        $this->get(route('booking.payment', $showtime))->assertOk()
+            ->assertSee('id="redeemPoints"', false);
+        $redirect = $this->post(route('booking.payment.process', $showtime), [
+            'payment_method' => 'momo', 'redeem_points' => 10, 'quoted_amount' => 79000,
+        ]);
+        $redirect->assertRedirect();
+        $this->get($redirect->headers->get('Location'))->assertOk()
+            ->assertViewHas('success', true)
+            ->assertSee('Đã đổi 10 Stars');
+
+        $this->assertSame(10, (int) Invoice::firstOrFail()->points_redeemed);
+        $this->assertSame('79000.00', Order::firstOrFail()->total_amount);
+        $this->assertSame(169, (int) $customer->fresh()->points);
+    }
+
+    public function test_checkout_rejects_unavailable_stars_before_issuing_a_ticket(): void
+    {
+        $showtime = $this->booking();
+
+        $this->post(route('booking.payment.process', $showtime), [
+            'payment_method' => 'momo', 'redeem_points' => 10, 'quoted_amount' => 79000,
+        ])->assertRedirect(route('booking.payment', $showtime))
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('tickets', 0);
+    }
+
     public function test_online_checkout_uses_active_price_rule_and_preserves_snapshot(): void
     {
         $showtime = $this->booking();

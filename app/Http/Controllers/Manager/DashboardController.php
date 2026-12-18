@@ -3,11 +3,12 @@
 namespace App\Http\Controllers\Manager;
 
 use App\Http\Controllers\Controller;
+use Illuminate\Http\RedirectResponse;
 
 class DashboardController extends Controller
 {
-    public function index()
+    public function index(): RedirectResponse
     {
-        return view('manager.dashboard.index');
+        return redirect()->route('admin.dashboard');
     }
 }

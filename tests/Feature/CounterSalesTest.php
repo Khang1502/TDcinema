@@ -231,7 +231,7 @@ class CounterSalesTest extends TestCase
         $this->get(route('admin.food-orders.show', $food))
             ->assertOk()->assertSee('Đã thanh toán')->assertSee(route('admin.food-orders.receipt', $food));
         $this->get(route('admin.food-orders.receipt', $food))
-            ->assertOk()->assertSee('Chuyển khoản')->assertSee('35.000 đ');
+            ->assertOk()->assertSee('Ngân hàng')->assertSee('35.000 đ');
         $this->post(route('admin.food-orders.fulfill', $food))->assertSessionHas('success');
         $this->assertNotNull($food->fresh()->fulfilled_at);
     }
@@ -362,7 +362,7 @@ class CounterSalesTest extends TestCase
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('tickets', 0);
         $this->get(route('admin.food-orders.show', FoodOrder::sole()))->assertOk()
-            ->assertSee('Chuyển khoản')->assertDontSee('bank_transfer');
+            ->assertSee('Ngân hàng')->assertDontSee('bank_transfer');
         $this->postCounterFood($form)->assertRedirect();
         $this->assertDatabaseCount('orders', 1);
     }
@@ -804,7 +804,7 @@ class CounterSalesTest extends TestCase
         ];
 
         $this->get(route('admin.tickets.create', ['showtime_id' => $show->id]))->assertOk()
-            ->assertSee('Chuyển khoản')->assertSee('113366668888')
+            ->assertSee('Ngân hàng')->assertSee('113366668888')
             ->assertSee('img.vietqr.io/image/970415-113366668888');
         $this->postCounterTicket(array_replace($form, ['transfer_amount' => 69999]))->assertSessionHasErrors('transfer_amount');
         $this->postCounterTicket(array_diff_key($form, ['transfer_confirmed' => true]))->assertSessionHasErrors('transfer_confirmed');
@@ -1556,6 +1556,73 @@ class CounterSalesTest extends TestCase
         $this->get(route('admin.tickets.create', ['showtime_id' => $show->id]))->assertOk()
             ->assertSee('data-shift-cinema-id="'.$staff->cinema_id.'"', false)
             ->assertSee('value="'.$show->room->cinema_id.'" selected', false);
+    }
+
+    public function test_admin_and_manager_can_sell_into_an_open_staff_shift_from_its_report(): void
+    {
+        [$show, $seats] = $this->show();
+        $cinemaId = $show->room->cinema_id;
+        $staff = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinemaId]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinemaId]);
+        $shift = CashierShift::create(['cashier_id' => $staff->id, 'cinema_id' => $cinemaId,
+            'opening_cash' => 0, 'opened_at' => now()]);
+        $product = FoodItem::create(['name' => 'Combo bán trong ca', 'price' => 35000, 'status' => 'available']);
+
+        $this->actingAs($admin)->get(route('admin.cashier-shifts.show', $shift))->assertOk()
+            ->assertSee(route('admin.tickets.create', ['shift_id' => $shift->id]))
+            ->assertSee(route('admin.food-orders.create', ['shift_id' => $shift->id]));
+        $this->get(route('admin.tickets.create', ['shift_id' => $shift->id, 'showtime_id' => $show->id]))
+            ->assertOk()->assertSee('name="shift_id" value="'.$shift->id.'"', false)
+            ->assertSee('Ca #'.$shift->id);
+        $this->getJson(route('admin.tickets.showtime-options', [
+            'shift_id' => $shift->id, 'stage' => 'cinemas', 'movie_id' => $show->movie_id,
+        ]))->assertOk()->assertJsonPath('options.0.value', $cinemaId);
+        $this->post(route('admin.tickets.store'), [
+            'shift_id' => $shift->id, 'showtime_id' => $show->id, 'seat_ids' => [$seats[0]->id],
+            'sale_token' => (string) Str::uuid(), 'payment_method' => 'cash', 'cash_received' => 100000,
+        ])->assertRedirect();
+        $this->assertDatabaseHas('orders', ['cashier_shift_id' => $shift->id, 'sold_by' => $admin->id]);
+
+        $this->actingAs($manager)->get(route('admin.food-orders.create', ['shift_id' => $shift->id]))
+            ->assertOk()->assertSee('Ca #'.$shift->id);
+        $this->post(route('admin.food-orders.store'), [
+            'shift_id' => $shift->id, 'sale_token' => (string) Str::uuid(),
+            'items' => [$product->id => 1], 'payment_method' => 'cash', 'cash_received' => 50000,
+        ])->assertRedirect();
+        $this->assertDatabaseHas('orders', ['cashier_shift_id' => $shift->id, 'sold_by' => $manager->id]);
+    }
+
+    public function test_selected_shift_cannot_be_used_by_staff_remote_manager_or_after_closing(): void
+    {
+        [$show, $seats] = $this->show();
+        $staff = User::factory()->create(['role' => 'staff', 'cinema_id' => $show->room->cinema_id]);
+        $shift = CashierShift::create(['cashier_id' => $staff->id, 'cinema_id' => $show->room->cinema_id,
+            'opening_cash' => 0, 'opened_at' => now()]);
+        $sale = ['shift_id' => $shift->id, 'showtime_id' => $show->id,
+            'seat_ids' => [$seats[0]->id], 'sale_token' => (string) Str::uuid(),
+            'payment_method' => 'cash', 'cash_received' => 100000];
+
+        $this->actingAs($staff)->post(route('admin.tickets.store'), $sale)->assertForbidden();
+        $other = Cinema::create(['name' => 'Rạp ngoài phạm vi', 'address' => 'B', 'city' => 'HCM']);
+        $remoteManager = User::factory()->create(['role' => 'manager', 'cinema_id' => $other->id]);
+        $this->actingAs($remoteManager)->get(route('admin.tickets.create', ['shift_id' => $shift->id]))->assertForbidden();
+        $this->post(route('admin.tickets.store'), $sale)->assertForbidden();
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $otherRoom = Room::create(['cinema_id' => $other->id, 'name' => 'Phòng khác', 'type' => '2D']);
+        $otherShow = Showtime::create(['movie_id' => $show->movie_id, 'room_id' => $otherRoom->id,
+            'start_time' => now()->addDay(), 'end_time' => now()->addDay()->addHours(2),
+            'base_price' => 70000, 'status' => 'active']);
+        $otherSeat = Seat::create(['room_id' => $otherRoom->id, 'seat_row' => 'A', 'seat_number' => 1]);
+        $this->actingAs($admin)->post(route('admin.tickets.store'), array_replace($sale, [
+            'showtime_id' => $otherShow->id, 'seat_ids' => [$otherSeat->id],
+        ]))->assertSessionHasErrors('shift');
+        $shift->update(['closed_at' => now()]);
+        $this->get(route('admin.cashier-shifts.show', $shift))->assertOk()
+            ->assertDontSee(route('admin.tickets.create', ['shift_id' => $shift->id]));
+        $this->post(route('admin.tickets.store'), $sale)->assertSessionHasErrors('shift');
+        $this->assertDatabaseCount('orders', 0);
     }
 
     public function test_admin_shift_only_suggests_movies_and_showtimes_at_the_shift_cinema(): void

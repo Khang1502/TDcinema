@@ -97,7 +97,7 @@ class GenreController extends Controller
     private function data(Request $request, ?MovieGenre $genre = null): array
     {
         if (is_string($request->input('name'))) $request->merge(['name'=>trim(preg_replace('/\s+/u',' ',$request->input('name')))]);
-        $data = $request->validate(['name'=>['required','string','max:100','not_regex:/[,;\r\n]/'],
+        $data = $request->validate(['name'=>['required','string','max:100','not_regex:/[,;\r\n]/', new \App\Rules\StartsWithLetterOrNumber()],
             'description'=>['nullable','string','max:500'],'sort_order'=>['required','integer','between:0,100000'],
             'is_active'=>['required','boolean']], ['name.not_regex'=>'Nhập một tên thể loại, không dùng dấu phẩy hoặc chấm phẩy.'],
             ['name'=>'tên thể loại','description'=>'ghi chú','sort_order'=>'thứ tự','is_active'=>'trạng thái']);

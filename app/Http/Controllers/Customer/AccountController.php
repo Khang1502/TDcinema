@@ -5,14 +5,37 @@ namespace App\Http\Controllers\Customer;
 use App\Http\Controllers\Controller;
 use App\Models\Promotion;
 use App\Models\Ticket;
+use App\Services\TicketExpiryService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class AccountController extends Controller
 {
-    public function notifications(Request $request): View
+    public function dashboard(Request $request, TicketExpiryService $expiry): View
     {
+        $user = $request->user();
+        $expiry->expireOverdue(userId: $user->id);
+        $paidTickets = Ticket::where('user_id', $user->id)->wherePaidCapture();
+        $nextTicket = (clone $paidTickets)->with(['showtime.movie', 'showtime.room.cinema', 'seat'])
+            ->where('tickets.status', 'confirmed')
+            ->whereHas('showtime', fn ($query) => $query->where('status', 'active')
+                ->where('start_time', '>', now()))
+            ->join('showtimes', 'showtimes.id', '=', 'tickets.showtime_id')
+            ->orderBy('showtimes.start_time')->orderBy('tickets.id')
+            ->select('tickets.*')->first();
+
+        return view('customer.dashboard.index', [
+            'ticketCount' => (clone $paidTickets)->count(),
+            'nextTicket' => $nextTicket,
+            'giftCount' => Promotion::available()->eligibleFor($user)
+                ->where('is_member_gift', true)->count(),
+        ]);
+    }
+
+    public function notifications(Request $request, TicketExpiryService $expiry): View
+    {
+        $expiry->expireOverdue(userId: $request->user()->id);
         $now = now();
         $upcomingTickets = Ticket::with(['showtime.movie', 'showtime.room.cinema', 'seat'])
             ->where('user_id', $request->user()->id)
@@ -23,10 +46,20 @@ class AccountController extends Controller
             ->latest('booked_at')
             ->take(6)
             ->get();
+        $expiredTickets = Ticket::with(['showtime.movie', 'showtime.room.cinema', 'seat'])
+            ->where('user_id', $request->user()->id)
+            ->where(function ($query) {
+                $query->where('status', 'no_show')
+                    ->orWhere(fn ($cancelled) => $cancelled->where('status', 'cancelled')
+                        ->where('cancellation_reason', Ticket::EXPIRED_REASON));
+            })
+            ->whereHas('showtime', fn ($query) => $query->where('end_time', '<=', $now))
+            ->orderByDesc('updated_at')->orderByDesc('id')->take(20)->get();
 
         return view('customer.account.section', [
             'section' => 'notifications',
             'upcomingTickets' => $upcomingTickets,
+            'expiredTickets' => $expiredTickets,
             'readAt' => session('account.notifications_read_at'),
         ]);
     }

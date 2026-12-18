@@ -10,9 +10,11 @@ use App\Models\FoodOrderItem;
 use App\Models\Payment;
 use App\Models\RefundRequest;
 use App\Models\ShowtimeCancellationIssue;
+use App\Models\User;
 use App\Services\MembershipService;
 use App\Services\PaymentAllocationService;
 use App\Support\AssignedCinema;
+use App\Support\CashRefundReceipt;
 use App\Support\MoneyAmount;
 use Illuminate\Http\Request;
 use Illuminate\Database\Eloquent\Builder;
@@ -30,11 +32,20 @@ class FoodRefundController extends Controller
         $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:500']]);
         $this->assertSchemaReady();
 
-        return DB::transaction(function () use ($request, $foodOrder, $data) {
+        $message = DB::transaction(fn () => $this->requestForOrder(
+            $foodOrder, $request->user(), $data['reason']), 3);
+
+        return back()->with('success', $message);
+    }
+
+    public function requestForOrder(FoodOrder $foodOrder, User $actor, string $reason): string
+    {
+            AssignedCinema::foodOrder($actor, $foodOrder);
+            $this->assertSchemaReady();
             $captures = $this->paidCapturesForFood($foodOrder->id)
                 ->orderBy('id')->lockForUpdate()->get();
             $food = FoodOrder::with('order')->whereKey($foodOrder->id)->lockForUpdate()->firstOrFail();
-            AssignedCinema::foodOrder($request->user(), $food);
+            AssignedCinema::foodOrder($actor, $food);
             $this->assertUndelivered($food);
             if (RefundRequest::where('food_order_id', $food->id)->exists()) {
                 throw ValidationException::withMessages(['refund' => 'Đơn đã có yêu cầu hoàn; không tạo yêu cầu trùng.']);
@@ -44,17 +55,16 @@ class FoodRefundController extends Controller
             }
             $payment = $captures->first();
             $this->assertPayment($food, $payment);
-            AssignedCinema::payment($request->user(), $payment);
+            AssignedCinema::payment($actor, $payment);
             $shareCents = $this->allocations->refundableCents($payment, 'food', $food->id);
             RefundRequest::create(['order_id' => $food->order_id, 'ticket_id' => null,
                 'food_order_id' => $food->id, 'payment_id' => $payment->id,
-                'cinema_id' => $food->order->cinema_id, 'requested_by' => $request->user()->id,
+                'cinema_id' => $food->order->cinema_id, 'requested_by' => $actor->id,
                 'amount' => $shareCents === null ? $payment->amount : MoneyAmount::fromCents($shareCents),
                 'status' => 'pending',
-                'reason' => $data['reason'], 'cause' => 'food_order_refund']);
+                'reason' => $reason, 'cause' => 'food_order_refund']);
 
-            return back()->with('success', 'Đã gửi yêu cầu hoàn bắp nước. Đơn vẫn chờ xử lý cho đến khi quản lý duyệt.');
-        }, 3);
+            return 'Đã gửi yêu cầu hoàn bắp nước. Đơn vẫn chờ xử lý cho đến khi quản lý duyệt.';
     }
 
     public function approve(Request $request, RefundRequest $refund, MembershipService $membership)
@@ -86,15 +96,53 @@ class FoodRefundController extends Controller
         }, 3);
     }
 
-    public function settle(Request $request, RefundRequest $refund)
+    public function reject(Request $request, RefundRequest $refund)
     {
         $this->assertApprover($request);
-        $this->assertSchemaReady();
         $this->assertCinema($request, $refund);
-        $data = $request->validate(['settlement_reference' => ['nullable', 'string', 'max:120']]);
+        $data = $request->validate([
+            'rejection_reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+        if (! Schema::hasColumns('refund_requests', ['rejected_by', 'rejected_at', 'rejection_reason'])) {
+            throw ValidationException::withMessages(['refund' => 'Cần cập nhật cấu trúc dữ liệu trước khi từ chối yêu cầu.']);
+        }
 
         return DB::transaction(function () use ($request, $refund, $data) {
             $payment = Payment::whereKey($refund->payment_id)->lockForUpdate()->firstOrFail();
+            $locked = RefundRequest::whereKey($refund->id)->lockForUpdate()->firstOrFail();
+            $this->assertFoodTarget($locked);
+            $food = FoodOrder::with('order')->whereKey($locked->food_order_id)->lockForUpdate()->firstOrFail();
+            AssignedCinema::foodOrder($request->user(), $food);
+            AssignedCinema::payment($request->user(), $payment);
+            abort_unless((int) $food->order?->cinema_id === (int) $locked->cinema_id
+                && (int) $payment->order_id === (int) $food->order_id, 422);
+            if ($locked->status !== 'pending') {
+                throw ValidationException::withMessages(['refund' => 'Yêu cầu này đã được xử lý.']);
+            }
+
+            $locked->update(['status' => 'rejected', 'rejection_reason' => trim($data['rejection_reason']),
+                'rejected_by' => $request->user()->id, 'rejected_at' => now()]);
+
+            return back()->with('success', 'Đã từ chối hoàn bắp nước và lưu lý do. Đơn vẫn còn hiệu lực.');
+        }, 3);
+    }
+
+    public function settle(Request $request, RefundRequest $refund)
+    {
+        abort_unless(in_array($request->user()->role, ['admin', 'manager', 'staff'], true), 403);
+        $this->assertSchemaReady();
+        $this->assertCinema($request, $refund);
+        $data = $request->validate([
+            'refund_code' => ['nullable', 'string', 'max:20'],
+            'settlement_reference' => ['nullable', 'string', 'max:120'],
+            'cash_handed_over' => ['sometimes', 'accepted'],
+        ]);
+
+        return DB::transaction(function () use ($request, $refund, $data) {
+            $payment = Payment::whereKey($refund->payment_id)->lockForUpdate()->firstOrFail();
+            abort_unless($payment->method === 'cash'
+                ? $request->user()->role === 'staff'
+                : in_array($request->user()->role, ['admin', 'manager'], true), 403);
             $locked = RefundRequest::whereKey($refund->id)->lockForUpdate()->firstOrFail();
             $this->assertFoodTarget($locked);
             $food = FoodOrder::with('order')->whereKey($locked->food_order_id)->lockForUpdate()->firstOrFail();
@@ -106,24 +154,32 @@ class FoodRefundController extends Controller
             $this->assertPayment($food, $payment);
             $this->assertRefundAmount($locked, $payment);
             $reference = trim($data['settlement_reference'] ?? '');
-            if ($reference === '') {
-                throw ValidationException::withMessages(['settlement_reference' => 'Nhập mã biên nhận hoặc tham chiếu hoàn tiền đã thực hiện.']);
-            }
             $shift = null;
             if ($payment->method === 'cash') {
                 $shift = CashierShift::where('cashier_id', $request->user()->id)
                     ->where('cinema_id', $locked->cinema_id)->where('active_claim', 1)
                     ->lockForUpdate()->first();
                 if (! $shift) {
-                    throw ValidationException::withMessages(['shift' => 'Mở ca tại rạp trước khi xác nhận hoàn tiền mặt.']);
+                    throw ValidationException::withMessages(['shift' => 'Bạn cần tham gia ca thu ngân của rạp này trước khi xác nhận hoàn tiền mặt.']);
                 }
+                if (! $request->boolean('cash_handed_over')) {
+                    throw ValidationException::withMessages(['cash_handed_over' => 'Xác nhận đã trao đủ tiền mặt cho khách trước khi cấp phiếu chi.']);
+                }
+            } elseif ($reference === '') {
+                throw ValidationException::withMessages(['settlement_reference' => 'Nhập mã tham chiếu giao dịch hoàn tiền đã thực hiện.']);
+            } elseif (! hash_equals($locked->referenceCode(), trim($data['refund_code'] ?? ''))) {
+                throw ValidationException::withMessages(['refund_code' => 'Mã yêu cầu hoàn không khớp. Kiểm tra lại mã hiển thị trước khi xác nhận.']);
             }
+            $settledAt = now();
+            if ($payment->method === 'cash') $reference = CashRefundReceipt::reference($locked->id, $settledAt);
             $locked->update(['status' => 'succeeded', 'settled_by' => $request->user()->id,
-                'settled_at' => now(), 'settlement_reference' => $reference,
+                'settled_at' => $settledAt, 'settlement_reference' => $reference,
                 'cashier_shift_id' => $shift?->id]);
             $this->resolveSettledCancellationIssues($food, $request->user()->id, $reference);
 
-            return back()->with('success', 'Đã ghi nhận hoàn bắp nước theo chứng từ đã chi.');
+            return $payment->method === 'cash'
+                ? redirect()->route('admin.refunds.receipt', $locked)->with('success', 'Đã ghi nhận hoàn bắp nước và cấp phiếu chi.')
+                : back()->with('success', 'Đã ghi nhận hoàn bắp nước theo chứng từ đã chi.');
         }, 3);
     }
 

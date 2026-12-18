@@ -7,6 +7,7 @@ use App\Models\Movie;
 use App\Models\Room;
 use App\Models\Showtime;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -94,6 +95,30 @@ class QuickBookingLoginTest extends TestCase
             ->assertJsonValidationErrors('showtime_id')
             ->assertSessionMissing('booking.quick_selection')
             ->assertSessionMissing('url.intended');
+    }
+
+    public function test_past_showtimes_today_are_hidden_and_cannot_be_selected(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-18 12:00:00'));
+        try {
+            [$movie, $cinema, $future] = $this->createShowtime();
+            $past = Showtime::create(['movie_id' => $movie->id, 'room_id' => $future->room_id,
+                'start_time' => now()->subHours(2), 'end_time' => now()->subMinutes(10),
+                'base_price' => 100000, 'status' => 'active']);
+
+            $this->getJson(route('booking.options', ['movie_id' => $movie->id]))
+                ->assertOk()->assertSee('"id":'.$future->id, false)
+                ->assertDontSee('"id":'.$past->id, false);
+            $this->get(route('movies.show', $movie))->assertOk()
+                ->assertViewHas('groupedShowtimes', fn ($days) => ! collect($days)->flatten(3)
+                    ->contains(fn ($value) => is_array($value) && ($value['id'] ?? null) === $past->id));
+            $this->postJson(route('booking.quick-intent'), [
+                'movie_id' => $movie->id, 'cinema_id' => $cinema->id,
+                'date' => $past->start_time->toDateString(), 'showtime_id' => $past->id,
+            ])->assertUnprocessable()->assertJsonValidationErrors('showtime_id');
+        } finally {
+            $this->travelBack();
+        }
     }
 
     private function createShowtime(): array

@@ -452,7 +452,14 @@ class AdminRevenueReportTest extends TestCase
             $this->assertStringContainsString('<t>Giao dịch vé đã thanh toán</t>', $raw);
             $summary = simplexml_load_string($raw);
             $this->assertNotFalse($summary);
-            $paidRow = $summary->sheetData->row[14];
+            $paidRow = null;
+            foreach ($summary->sheetData->row as $row) {
+                if ((string) $row->c[0]->is->t === 'Giao dịch vé đã thanh toán') {
+                    $paidRow = $row;
+                    break;
+                }
+            }
+            $this->assertNotNull($paidRow);
             $this->assertSame('Giao dịch vé đã thanh toán', (string) $paidRow->c[0]->is->t);
             $this->assertSame('1', (string) $paidRow->c[1]->v);
         } finally {
@@ -506,16 +513,48 @@ class AdminRevenueReportTest extends TestCase
         try {
             $workbook = $zip->getFromName('xl/workbook.xml');
             $xml = simplexml_load_string($workbook);
-            $this->assertCount(10,$xml->sheets->sheet);
+            $this->assertCount(12,$xml->sheets->sheet);
             $this->assertStringContainsString('Chi tiết giao dịch',$workbook);
             $this->assertStringContainsString('Theo ngày bắp nước',$workbook);
+            $this->assertStringContainsString('Giao dịch bắp nước',$workbook);
+            $this->assertStringContainsString('Khoản chờ đối soát',$workbook);
             $details = simplexml_load_string($zip->getFromName('xl/worksheets/sheet10.xml'));
             $this->assertCount(27,$details->sheetData->row);
             $this->assertStringContainsString('<v>100000.25</v>',$zip->getFromName('xl/worksheets/sheet10.xml'));
+            $this->assertStringContainsString('<cols>', $zip->getFromName('xl/worksheets/sheet10.xml'));
+            $this->assertStringContainsString('state="frozen"', $zip->getFromName('xl/worksheets/sheet10.xml'));
+            $this->assertStringContainsString('<autoFilter ref="A1:O27"/>', $zip->getFromName('xl/worksheets/sheet10.xml'));
             $summary = $zip->getFromName('xl/worksheets/sheet1.xml');
             $this->assertNotFalse(simplexml_load_string($summary));
             $this->assertStringContainsString('<v>300000.75</v>',$summary);
         } finally { $zip->close(); if (is_file($path)) unlink($path); }
+    }
+
+    public function test_export_uses_bank_label_and_includes_food_transaction_detail(): void
+    {
+        ['tickets' => $tickets] = $this->history();
+        $ticketPayment = Payment::where('ticket_id', $tickets[0]->id)->where('status', 'paid')->firstOrFail();
+        $ticketPayment->update(['method' => 'bank_transfer']);
+        $food = FoodOrder::where('ticket_id', $tickets[0]->id)->where('status', 'completed')->firstOrFail();
+        $foodPayment = Payment::create(['food_order_id' => $food->id, 'amount' => 30000,
+            'method' => 'bank_transfer', 'status' => 'paid', 'paid_at' => '2026-10-05 13:00:00']);
+
+        $response = $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->get(route('admin.reports.export', $this->filters()))->assertOk()->assertDownload();
+        $path = $response->baseResponse->getFile()->getPathname();
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($path));
+        try {
+            $this->assertStringContainsString('Ngân hàng', $zip->getFromName('xl/worksheets/sheet6.xml'));
+            $this->assertStringContainsString('Ngân hàng', $zip->getFromName('xl/worksheets/sheet10.xml'));
+            $foodDetails = $zip->getFromName('xl/worksheets/sheet11.xml');
+            $this->assertStringContainsString('Ngân hàng', $foodDetails);
+            $this->assertStringContainsString('<v>'.$foodPayment->id.'</v>', $foodDetails);
+            $this->assertStringContainsString('<v>30000</v>', $foodDetails);
+        } finally {
+            $zip->close();
+            if (is_file($path)) unlink($path);
+        }
     }
 
     public function test_all_time_link_includes_older_payments(): void

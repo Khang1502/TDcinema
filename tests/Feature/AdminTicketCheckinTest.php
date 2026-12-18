@@ -376,7 +376,7 @@ class AdminTicketCheckinTest extends TestCase
         $this->assertSame('no_show', $paid->fresh()->status);
         $this->assertSame('no_show', $paidPending->fresh()->status);
         $this->assertSame(1, $paid->fresh()->active_claim);
-        $this->assertNull($paid->fresh()->cancellation_reason);
+        $this->assertSame(Ticket::EXPIRED_REASON, $paid->fresh()->cancellation_reason);
         $this->assertSame('paid', $paid->payment->fresh()->status);
         $this->assertSame('cancelled', $unpaid->fresh()->status);
         $this->assertSame('cancelled', $pending->fresh()->status);
@@ -646,17 +646,17 @@ class AdminTicketCheckinTest extends TestCase
 
         $this->actingAs(User::factory()->create(['role' => 'admin']));
         $this->get(route('admin.tickets.index', ['status' => 'no_show']))->assertOk()
-            ->assertSee('Không đến')->assertSee('ad-ticket-action-status', false)
+            ->assertSee('Đã hủy vì quá hạn suất chiếu')->assertSee('ad-ticket-action-status', false)
             ->assertDontSee('ad-booking-summary');
         $this->get(route('admin.tickets.index', ['status' => 'cancelled']))->assertOk()
             ->assertDontSee('BOOKING-OLD');
         $this->assertSame('no_show', $expired->fresh()->status);
-        $this->assertNull($expired->fresh()->cancellation_reason);
+        $this->assertSame(Ticket::EXPIRED_REASON, $expired->fresh()->cancellation_reason);
         $this->assertSame('paid', $expired->payment->fresh()->status);
         $this->assertSame('used', $used->fresh()->status);
         $this->assertSame('confirmed', $future->fresh()->status);
         $this->get(route('admin.tickets.show', $expired))->assertOk()
-            ->assertSee('Không đến')->assertDontSee('Check-in ghế đã chọn');
+            ->assertSee('Đã hủy vì quá hạn suất chiếu')->assertDontSee('Check-in ghế đã chọn');
         $this->get(route('admin.tickets.show', $used))->assertOk()->assertDontSee('ticket-booking-title');
         $this->post(route('admin.tickets.status', $expired), ['status' => 'used'])->assertSessionHasErrors('status');
         $this->post(route('admin.tickets.status', $expired), ['status' => 'cancelled'])->assertSessionHasErrors('status');
@@ -669,7 +669,7 @@ class AdminTicketCheckinTest extends TestCase
         $customerTicket->user->update(['role' => 'customer', 'email_verified_at' => now()]);
         $customerTicket->showtime->update(['start_time' => now()->subHours(3), 'end_time' => now()->subHour()]);
         $this->actingAs($customerTicket->user)->get(route('customer.tickets'))
-            ->assertOk()->assertSee('Không đến');
+            ->assertOk()->assertSee('Đã hủy · Quá hạn suất chiếu');
         $this->assertSame('no_show', $customerTicket->fresh()->status);
 
         $commandTicket = $this->ticket();
@@ -692,7 +692,7 @@ class AdminTicketCheckinTest extends TestCase
         });
 
         $this->actingAs($paid->user)->get(route('customer.tickets'))
-            ->assertOk()->assertSee('Không đến');
+            ->assertOk()->assertSee('Đã hủy · Quá hạn suất chiếu');
         $this->assertSame('confirmed', $paid->fresh()->status);
         $this->assertSame('paid', $paid->payment->fresh()->status);
     }

@@ -2,6 +2,12 @@
 .users-card { background: #0e1627; border: 1px solid #1f2937; border-radius: 14px; }
 .users-input { background: #0b1221; border: 1px solid #1f2937; border-radius: 10px; padding: 12px 14px; color: #e5e7eb; width: 100%; }
 .users-input:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
+.users-password-field { position: relative; }
+.users-password-field .users-input { padding-right: 52px; }
+.users-password-toggle { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #334155; border-radius: 8px; background: #15243a; color: #e5e7eb; cursor: pointer; }
+.users-password-toggle:hover { background: #203954; color: #fff; }
+.users-password-toggle:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+.users-password-toggle[aria-pressed="true"]::after { content: ""; position: absolute; width: 22px; border-top: 2px solid currentColor; transform: rotate(-42deg); }
 .users-select { background: #0b1221; border: 1px solid #1f2937; border-radius: 10px; padding: 12px 12px; color: #e5e7eb; width: 100%; min-width: 160px; }
 .users-select:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
 

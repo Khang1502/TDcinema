@@ -23,7 +23,7 @@
 
     <div class="counter-sale__shift-status" role="status">
         @if($activeShift)
-            Ca #{{ $activeShift->id }} đang mở tại {{ $activeShift->cinema?->name }}.
+            Ca #{{ $activeShift->id }} đang mở tại {{ $activeShift->cinema?->name }}.@if($operatingShiftId) <a href="{{ route('admin.cashier-shifts.show', $activeShift) }}">Quay lại ca</a>.@endif
         @elseif($hasShiftAtPreviousCinema)
             Ca tại rạp trước chưa được đóng. Liên hệ quản trị viên để đóng ca cũ trước khi bán hàng tại rạp hiện tại.
         @else
@@ -43,13 +43,14 @@
           data-max-food-quantity="{{ config('booking_limits.quantity_per_food_item') }}"
           data-max-seats="{{ config('booking_limits.seats_per_order') }}"
           data-shift-cinema-id="{{ $activeShift?->cinema_id }}"
-          data-create-url="{{ route('admin.tickets.create') }}"
-          data-showtime-options-url="{{ route('admin.tickets.showtime-options') }}"
+          data-create-url="{{ route('admin.tickets.create', $operatingShiftId ? ['shift_id' => $operatingShiftId] : []) }}"
+          data-showtime-options-url="{{ route('admin.tickets.showtime-options', $operatingShiftId ? ['shift_id' => $operatingShiftId] : []) }}"
           data-member-search-url="{{ route('admin.tickets.member-search') }}"
           data-register-customer-url="{{ route('admin.tickets.register-customer') }}"
-          data-member-promotions-url="{{ route('admin.tickets.member-promotions') }}"
+          data-member-promotions-url="{{ route('admin.tickets.member-promotions', $operatingShiftId ? ['shift_id' => $operatingShiftId] : []) }}"
           data-initial-promo-code="{{ old('promo_code', '') }}">
         @csrf
+        @if($operatingShiftId)<input type="hidden" name="shift_id" value="{{ $operatingShiftId }}">@endif
         <input type="hidden" name="sale_token" value="{{ $saleToken }}">
         <input type="hidden" name="quoted_amount" value="" data-counter-quoted-amount>
 
@@ -204,74 +205,10 @@
             @error('seat_id') <p class="counter-sale__field-error">{{ $message }}</p> @enderror
         </section>
 
-        <section class="counter-sale__section" aria-labelledby="counter-customer-title">
-            <div class="counter-sale__section-head">
-                    <span class="counter-sale__step">03</span>
-                <div>
-                    <h2 id="counter-customer-title">Khách hàng</h2>
-                    <p>Chọn khách vãng lai hoặc tìm tài khoản thành viên.</p>
-                </div>
-            </div>
-            <div class="counter-customer-choices">
-                <label class="counter-customer-choice">
-                    <input type="radio" name="customer_type" value="guest" @checked($initialCustomerType !== 'member')>
-                    <span class="counter-customer-choice__mark" aria-hidden="true"></span>
-                    <span><strong>1. Khách vãng lai</strong><small>Bán vé không cần tài khoản</small></span>
-                </label>
-                <label class="counter-customer-choice">
-                    <input type="radio" name="customer_type" value="member" @checked($initialCustomerType === 'member')>
-                    <span class="counter-customer-choice__mark" aria-hidden="true"></span>
-                    <span><strong>2. Thành viên</strong><small>Tìm khách để áp dụng quyền lợi</small></span>
-                </label>
-            </div>
-            <div class="counter-guest-options" data-guest-options @if($initialCustomerType === 'member') hidden @endif>
-                <label class="counter-guest-register-choice">
-                    <input type="checkbox" data-guest-register-toggle>
-                    <span><strong>Khách muốn tạo tài khoản thành viên</strong><small>Nhập thông tin để đăng ký, rồi dùng tài khoản mới cho lượt mua này.</small></span>
-                </label>
-                <div class="counter-guest-registration" data-guest-registration hidden>
-                    <div class="counter-guest-registration__heading"><h3>Đăng ký thành viên mới</h3><p>Khách có thể dùng tài khoản này để đăng nhập như khi tự đăng ký trên website. Nếu đã có tài khoản, hãy chọn Thành viên để tìm kiếm.</p></div>
-                    <div class="counter-guest-registration__fields">
-                        <label for="counter-register-name">Họ và tên <input id="counter-register-name" type="text" data-register-field="name" maxlength="100" autocomplete="name" required disabled><small data-register-error="name" hidden></small></label>
-                        <label for="counter-register-email">Email <input id="counter-register-email" type="email" data-register-field="email" maxlength="150" autocomplete="email" required disabled><small data-register-error="email" hidden></small></label>
-                        <label for="counter-register-phone">Số điện thoại <input id="counter-register-phone" type="tel" data-register-field="phone" maxlength="20" autocomplete="tel" disabled><small data-register-error="phone" hidden></small></label>
-                        <label for="counter-register-password">Mật khẩu <input id="counter-register-password" type="password" data-register-field="password" minlength="8" autocomplete="new-password" required disabled><small data-register-error="password" hidden></small></label>
-                        <label for="counter-register-password-confirmation">Xác nhận mật khẩu <input id="counter-register-password-confirmation" type="password" data-register-field="password_confirmation" minlength="8" autocomplete="new-password" required disabled><small data-register-error="password_confirmation" hidden></small></label>
-                    </div>
-                    <p class="counter-guest-registration__hint">Hãy để khách tự nhập mật khẩu. Thu ngân không cần biết mật khẩu của khách.</p>
-                    <p class="counter-guest-registration__status" data-register-status role="status" aria-live="polite"></p>
-                    <button type="button" class="counter-guest-registration__submit" data-register-customer>Tạo tài khoản và chọn thành viên</button>
-                </div>
-            </div>
-            <div class="counter-member-panel" data-member-panel @if($initialCustomerType !== 'member') hidden @endif>
-                <label for="counter-member-input">Tìm thành viên theo tên, email hoặc số điện thoại</label>
-                <div class="counter-member-search">
-                    <input id="counter-member-input" type="search" data-member-input
-                        value="{{ $selectedCustomer?->name }}" placeholder="Nhập ít nhất 2 ký tự để tìm..."
-                        autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="counter-member-results" aria-expanded="false">
-                    <div id="counter-member-results" class="counter-member-results" data-member-results role="listbox" hidden></div>
-                </div>
-                <input type="hidden" name="user_id" value="{{ $selectedCustomer?->id }}" data-member-id>
-                <p class="counter-member-status" data-member-status aria-live="polite">@if($selectedCustomer) Đã chọn: {{ $selectedCustomer->name }} · {{ $selectedCustomer->email }} @else Chọn một khách trong danh sách gợi ý. @endif</p>
-                @error('user_id') <p class="counter-sale__field-error">{{ $message }}</p> @enderror
-                <div class="counter-member-promotions" data-member-promotions @if(!$selectedCustomer) hidden @endif>
-                    <div class="counter-member-promotions__head">
-                        <strong>Khuyến mãi khả dụng</strong>
-                        <span>Mỗi giao dịch dùng một mã. Mã thay thế ưu đãi theo hạng.</span>
-                    </div>
-                    <p class="counter-sale__note" data-promo-loading hidden>Đang tải khuyến mãi...</p>
-                    <div class="counter-promo-list" data-promo-list></div>
-                    <p class="counter-promo-empty" data-promo-empty hidden>Không có khuyến mãi nào khả dụng.</p>
-                    <p class="counter-sale__field-error" data-promo-load-error hidden>Không tải được ưu đãi thành viên. <button type="button" data-promo-retry>Thử lại</button></p>
-                </div>
-                @error('promo_code') <p class="counter-sale__field-error">{{ $message }}</p> @enderror
-            </div>
-        </section>
-
         <section class="counter-sale__section" aria-labelledby="counter-food-title">
             <div class="counter-sale__section-head counter-sale__section-head--split">
                 <div class="counter-sale__section-title">
-                    <span class="counter-sale__step">04</span>
+                    <span class="counter-sale__step">03</span>
                     <div>
                         <h2 id="counter-food-title">Combo / bắp nước <small>(tùy chọn)</small></h2>
                         <p>Chọn tối đa {{ config('booking_limits.quantity_per_food_item') }} phần mỗi loại nếu khách muốn mua cùng vé. Để 0 nếu không mua.</p>
@@ -312,6 +249,70 @@
             @error('items') <p class="counter-sale__field-error">{{ $message }}</p> @enderror
         </section>
 
+        <section class="counter-sale__section" aria-labelledby="counter-customer-title">
+            <div class="counter-sale__section-head">
+                    <span class="counter-sale__step">04</span>
+                <div>
+                    <h2 id="counter-customer-title">Khách hàng</h2>
+                    <p>Chọn khách vãng lai hoặc tìm tài khoản thành viên.</p>
+                </div>
+            </div>
+            <div class="counter-customer-choices">
+                <label class="counter-customer-choice">
+                    <input type="radio" name="customer_type" value="guest" @checked($initialCustomerType !== 'member')>
+                    <span class="counter-customer-choice__mark" aria-hidden="true"></span>
+                    <span><strong>1. Khách vãng lai</strong><small>Bán vé không cần tài khoản</small></span>
+                </label>
+                <label class="counter-customer-choice">
+                    <input type="radio" name="customer_type" value="member" @checked($initialCustomerType === 'member')>
+                    <span class="counter-customer-choice__mark" aria-hidden="true"></span>
+                    <span><strong>2. Thành viên</strong><small>Tìm khách để áp dụng quyền lợi</small></span>
+                </label>
+            </div>
+            <div class="counter-guest-options" data-guest-options @if($initialCustomerType === 'member') hidden @endif>
+                <label class="counter-guest-register-choice">
+                    <input type="checkbox" data-guest-register-toggle>
+                    <span><strong>Khách muốn tạo tài khoản thành viên</strong><small>Nhập thông tin để đăng ký, rồi dùng tài khoản mới cho lượt mua này.</small></span>
+                </label>
+                <div class="counter-guest-registration" data-guest-registration hidden>
+                    <div class="counter-guest-registration__heading"><h3>Đăng ký thành viên mới</h3><p>Khách có thể dùng tài khoản này để đăng nhập như khi tự đăng ký trên website. Nếu đã có tài khoản, hãy chọn Thành viên để tìm kiếm.</p></div>
+                    <div class="counter-guest-registration__fields">
+                        <label for="counter-register-name">Họ và tên <input id="counter-register-name" type="text" data-register-field="name" maxlength="100" autocomplete="name" required disabled><small data-register-error="name" hidden></small></label>
+                        <label for="counter-register-email">Email <input id="counter-register-email" type="email" data-register-field="email" maxlength="150" autocomplete="email" required disabled><small data-register-error="email" hidden></small></label>
+                        <label for="counter-register-phone">Số điện thoại <input id="counter-register-phone" type="tel" data-register-field="phone" inputmode="numeric" pattern="[0-9]*" maxlength="20" autocomplete="tel" disabled><small data-register-error="phone" hidden></small></label>
+                        <label for="counter-register-password">Mật khẩu <input id="counter-register-password" type="password" data-register-field="password" minlength="8" autocomplete="new-password" required disabled><small data-register-error="password" hidden></small></label>
+                        <label for="counter-register-password-confirmation">Xác nhận mật khẩu <input id="counter-register-password-confirmation" type="password" data-register-field="password_confirmation" minlength="8" autocomplete="new-password" required disabled><small data-register-error="password_confirmation" hidden></small></label>
+                    </div>
+                    <p class="counter-guest-registration__hint">Hãy để khách tự nhập mật khẩu. Thu ngân không cần biết mật khẩu của khách.</p>
+                    <p class="counter-guest-registration__status" data-register-status role="status" aria-live="polite"></p>
+                    <button type="button" class="counter-guest-registration__submit" data-register-customer>Tạo tài khoản và chọn thành viên</button>
+                </div>
+            </div>
+            <div class="counter-member-panel" data-member-panel @if($initialCustomerType !== 'member') hidden @endif>
+                <label for="counter-member-input">Tìm thành viên theo tên, email hoặc số điện thoại</label>
+                <div class="counter-member-search">
+                    <input id="counter-member-input" type="search" data-member-input
+                        value="{{ $selectedCustomer?->name }}" placeholder="Nhập ít nhất 2 ký tự để tìm..."
+                        autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="counter-member-results" aria-expanded="false">
+                    <div id="counter-member-results" class="counter-member-results" data-member-results role="listbox" hidden></div>
+                </div>
+                <input type="hidden" name="user_id" value="{{ $selectedCustomer?->id }}" data-member-id>
+                <p class="counter-member-status" data-member-status aria-live="polite">@if($selectedCustomer) Đã chọn: {{ $selectedCustomer->name }} · {{ $selectedCustomer->email }} @else Chọn một khách trong danh sách gợi ý. @endif</p>
+                @error('user_id') <p class="counter-sale__field-error">{{ $message }}</p> @enderror
+                <div class="counter-member-promotions" data-member-promotions @if(!$selectedCustomer) hidden @endif>
+                    <div class="counter-member-promotions__head">
+                        <strong>Khuyến mãi khả dụng</strong>
+                        <span>Mỗi giao dịch dùng một mã. Mã thay thế ưu đãi theo hạng.</span>
+                    </div>
+                    <p class="counter-sale__note" data-promo-loading hidden>Đang tải khuyến mãi...</p>
+                    <div class="counter-promo-list" data-promo-list></div>
+                    <p class="counter-promo-empty" data-promo-empty hidden>Không có khuyến mãi nào khả dụng.</p>
+                    <p class="counter-sale__field-error" data-promo-load-error hidden>Không tải được ưu đãi thành viên. <button type="button" data-promo-retry>Thử lại</button></p>
+                </div>
+                @error('promo_code') <p class="counter-sale__field-error">{{ $message }}</p> @enderror
+            </div>
+        </section>
+
         <section class="counter-sale__section" aria-labelledby="counter-cash-title">
             <div class="counter-sale__section-head">
                 <span class="counter-sale__step">05</span>
@@ -338,7 +339,7 @@
                 <div class="counter-transfer-choice">
                     <label class="counter-payment-choice">
                         <input type="radio" name="payment_method" value="bank_transfer" @checked($initialPaymentMethod === 'bank_transfer') @disabled(!$transferReady) data-counter-payment-method>
-                        <span><strong>Chuyển khoản</strong><small data-counter-transfer-choice-status>{{ $transferReady ? 'Quét VietQR có sẵn số tiền cần trả.' : ($transferBankInvalid ? 'Mã ngân hàng chưa được VietQR hỗ trợ.' : 'Chưa cấu hình hoặc đang tạm dừng.') }}</small></span>
+                        <span><strong>Ngân hàng</strong><small data-counter-transfer-choice-status>{{ $transferReady ? 'Quét VietQR có sẵn số tiền cần trả.' : ($transferBankInvalid ? 'Mã ngân hàng chưa được VietQR hỗ trợ.' : 'Chưa cấu hình hoặc đang tạm dừng.') }}</small></span>
                     </label>
                     @if(auth()->user()->role === 'admin')
                         <button type="button" class="counter-transfer-settings-trigger" data-open-transfer-settings>{{ $transferReady ? 'Đổi thông tin chuyển khoản' : 'Cấu hình chuyển khoản để sử dụng' }}</button>

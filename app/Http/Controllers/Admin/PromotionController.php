@@ -78,7 +78,7 @@ class PromotionController extends Controller
     public function updateDisplay(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'title'=>['required','string','max:120'], 'eyebrow'=>['required','string','max:120'],
+            'title'=>['required','string','max:120', new \App\Rules\StartsWithLetterOrNumber()], 'eyebrow'=>['required','string','max:120', new \App\Rules\StartsWithLetterOrNumber()],
             'display_mode'=>['required','in:banner,cards'], 'is_visible'=>['required','boolean'],
             'autoplay'=>['required','boolean'], 'interval_seconds'=>['required','integer','between:3,20'],
         ]);
@@ -170,8 +170,8 @@ class PromotionController extends Controller
         }
 
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:150'],
-            'code' => ['required', 'string', 'max:50', $uniqueCode],
+            'name' => ['required', 'string', 'max:150', new \App\Rules\StartsWithLetterOrNumber()],
+            'code' => ['required', 'string', 'max:50', 'regex:/\A[A-Z0-9][A-Z0-9_-]*\z/', $uniqueCode],
             'type' => ['required', 'in:percent,fixed'],
             'value' => ['required', 'integer', 'min:1', $request->input('type') === 'percent' ? 'max:100' : 'max:100000000'],
             'start_date' => ['required', 'date'],

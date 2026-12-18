@@ -9,7 +9,7 @@
 @endpush
 @section('content')
 @php
-    $ticketLabels=['pending'=>'Chờ xác nhận','confirmed'=>'Đã xác nhận','used'=>'Đã check-in','no_show'=>'Không đến','cancelled'=>'Đã hủy'];
+    $ticketLabels=['pending'=>'Chờ xác nhận','confirmed'=>'Đã xác nhận','used'=>'Đã check-in','no_show'=>'Đã hủy vì quá hạn suất chiếu','cancelled'=>'Đã hủy'];
     $paymentLabels=['unpaid'=>'Chưa thanh toán','pending'=>'Chờ thanh toán','paid'=>'Đã thanh toán','refunded'=>'Đã hoàn tiền','failed'=>'Thanh toán thất bại'];
     $ticketTones=['pending'=>'warning','confirmed'=>'','used'=>'success','no_show'=>'warning','cancelled'=>'danger'];
     $paymentTones=['unpaid'=>'warning','pending'=>'warning','paid'=>'success','refunded'=>'purple','failed'=>'danger'];
@@ -40,7 +40,7 @@
         <p data-ticket-camera-status role="status" aria-live="polite">Bạn cũng có thể nhập mã thủ công.</p>
     </div>
 </section>
-<nav class="ad-stats ad-ticket-stats" aria-label="Lọc nhanh trạng thái vé">@foreach([['total','ticket-check','Tất cả vé','','',''],['ready','square-check','Sẵn sàng check-in','confirmed','paid','success'],['used','circle-check','Đã check-in','used','','success'],['no_show','circle-x','Không đến','no_show','','warning'],['cancelled','circle-x','Đã hủy / quá hạn','cancelled','','danger']] as [$key,$icon,$label,$status,$payStatus,$tone])<a class="ad-stat {{ $tone }} {{ $filters['status'] === $status && $filters['payment_status'] === $payStatus ? 'is-selected' : '' }}" href="{{ $ticketsUrl(['status'=>$status,'payment_status'=>$payStatus]) }}"><span>@include('admin.partials.icon',['name'=>$icon,'size'=>20]) {{ $label }}</span><strong>{{ number_format($counts[$key]) }}</strong><small>Theo phim, rạp, khách và ngày đang lọc</small></a>@endforeach</nav>
+<nav class="ad-stats ad-ticket-stats" aria-label="Lọc nhanh trạng thái vé">@foreach([['total','ticket-check','Tất cả vé','','',''],['ready','square-check','Sẵn sàng check-in','confirmed','paid','success'],['used','circle-check','Đã check-in','used','','success'],['no_show','circle-x','Quá hạn suất chiếu','no_show','','warning'],['cancelled','circle-x','Đã hủy','cancelled','','danger']] as [$key,$icon,$label,$status,$payStatus,$tone])<a class="ad-stat {{ $tone }} {{ $filters['status'] === $status && $filters['payment_status'] === $payStatus ? 'is-selected' : '' }}" href="{{ $ticketsUrl(['status'=>$status,'payment_status'=>$payStatus]) }}"><span>@include('admin.partials.icon',['name'=>$icon,'size'=>20]) {{ $label }}</span><strong>{{ number_format($counts[$key]) }}</strong><small>Theo phim, rạp, khách và ngày đang lọc</small></a>@endforeach</nav>
 <section class="ad-panel">
 <form class="ad-filter" method="GET" action="{{ route('admin.tickets.index') }}" data-ticket-filter>
     <label class="ad-search"><span>Tìm vé, lượt đặt hoặc khách hàng</span><div>@include('admin.partials.icon',['name'=>'search','size'=>18])<input type="search" name="q" maxlength="150" value="{{ $filters['q'] }}" placeholder="Mã lượt đặt, mã vé #97, tên hoặc SĐT..."></div></label><label><span>Phim</span><select name="movie_id"><option value="">Tất cả phim</option>@foreach($movies as $movie)<option value="{{ $movie->id }}" @selected((string)$filters['movie_id'] === (string)$movie->id)>{{ $movie->title }}</option>@endforeach</select></label><label><span>Rạp chiếu</span><select name="cinema_id"><option value="">Tất cả rạp</option>@foreach($cinemas as $cinema)<option value="{{ $cinema->id }}" @selected((string)$filters['cinema_id'] === (string)$cinema->id)>{{ $cinema->name }}</option>@endforeach</select></label><button class="ad-button primary" type="submit">@include('admin.partials.icon',['name'=>'list-filter','size'=>16]) Lọc vé</button>
@@ -97,7 +97,7 @@
     </div>
     <div class="ad-record-actions">
         <a class="ad-button" href="{{ route('admin.tickets.show', $ticket) }}">@include('admin.partials.icon',['name'=>'eye','size'=>15]) Chi tiết</a>
-        <span class="ad-badge {{ $ticketTones[$ticket->status] ?? '' }} ad-ticket-action-status">{{ $isExpired ? 'Quá hạn' : ($ticketLabels[$ticket->status] ?? $ticket->status) }}</span>
+        <span class="ad-badge {{ $ticketTones[$ticket->status] ?? '' }} ad-ticket-action-status">{{ $ticket->status === 'no_show' || $isExpired ? 'Đã hủy vì quá hạn suất chiếu' : ($ticketLabels[$ticket->status] ?? $ticket->status) }}</span>
         @if($bookingWaiting->isNotEmpty())
             <a class="ad-button success" href="{{ route('admin.tickets.show', $ticket) }}#ticket-checkin-title">@include('admin.partials.icon',['name'=>'ticket-check','size'=>15]) Chọn ghế check-in ({{ $bookingWaiting->count() }} còn lại)</a>
         @endif

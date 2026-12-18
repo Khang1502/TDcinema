@@ -1,14 +1,31 @@
 ﻿(() => {
+  document.querySelectorAll('[data-password-toggle]').forEach((button) => {
+    const field = document.getElementById(button.dataset.passwordToggle);
+    if (!field) return;
+    button.addEventListener('click', () => {
+      const visible = field.type === 'password';
+      field.type = visible ? 'text' : 'password';
+      button.setAttribute('aria-pressed', String(visible));
+      const label = visible ? 'Ẩn' : 'Hiện';
+      const fieldLabel = field.name === 'password_confirmation' ? 'mật khẩu nhập lại' : 'mật khẩu';
+      button.setAttribute('aria-label', `${label} ${fieldLabel}`);
+      button.title = `${label} ${fieldLabel}`;
+    });
+  });
+
   const roleField = document.getElementById('roleField');
   const cinemaWrapper = document.getElementById('cinemaWrapper');
+  const cinemaField = document.getElementById('userCinemaField');
 
   if (roleField && cinemaWrapper) {
     const toggleCinema = () => {
       const role = roleField.value;
       if (role === 'staff' || role === 'manager') {
         cinemaWrapper.classList.remove('hidden');
+        if (cinemaField) cinemaField.required = true;
       } else {
         cinemaWrapper.classList.add('hidden');
+        if (cinemaField) cinemaField.required = false;
       }
     };
     toggleCinema();

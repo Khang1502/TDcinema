@@ -1,0 +1,5 @@
+.hf-tabs{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 24px;padding:6px;border:1px solid #2a405d;border-radius:14px;background:#0d1e34;width:max-content;max-width:100%}
+.hf-tabs a{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-width:125px;padding:11px 18px;border:1px solid transparent;border-radius:9px;color:#b8d1ee;font-size:14px;font-weight:700;text-decoration:none;transition:background .2s,border-color .2s,color .2s}
+.hf-tabs a:hover{background:#1a3451;color:#fff}
+.hf-tabs a.is-active{background:#1d496f;border-color:#65a9dc;color:#fff}
+.hf-tabs a:focus-visible{outline:2px solid #91c9ff;outline-offset:2px}

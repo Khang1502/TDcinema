@@ -9,6 +9,7 @@ use App\Models\FoodOrder;
 use App\Models\Payment;
 use App\Models\Ticket;
 use App\Support\AssignedCinema;
+use App\Support\CashRefundReceipt;
 use App\Support\MoneyAmount;
 use App\Services\MembershipService;
 use App\Services\PaymentAllocationService;
@@ -20,6 +21,35 @@ use Illuminate\Validation\ValidationException;
 class RefundController extends Controller
 {
     public function __construct(private readonly PaymentAllocationService $allocations) {}
+
+    public function reject(Request $request, RefundRequest $refund)
+    {
+        abort_unless(in_array($request->user()->role, ['admin', 'manager'], true), 403);
+        $cinemaId = AssignedCinema::id($request->user());
+        abort_if($cinemaId && (int) $refund->cinema_id !== $cinemaId, 403);
+        $data = $request->validate([
+            'rejection_reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+        if (! Schema::hasColumns('refund_requests', ['rejected_by', 'rejected_at', 'rejection_reason'])) {
+            throw ValidationException::withMessages(['refund' => 'Cần cập nhật cấu trúc dữ liệu trước khi từ chối yêu cầu.']);
+        }
+
+        return DB::transaction(function () use ($request, $refund, $data) {
+            Payment::whereKey($refund->payment_id)->lockForUpdate()->firstOrFail();
+            $locked = RefundRequest::whereKey($refund->id)->lockForUpdate()->firstOrFail();
+            abort_unless($locked->ticket_id !== null && $locked->food_order_id === null, 422);
+            $ticket = Ticket::with('showtime.room')->whereKey($locked->ticket_id)->lockForUpdate()->firstOrFail();
+            AssignedCinema::ticket($request->user(), $ticket);
+            abort_unless((int) $ticket->showtime?->room?->cinema_id === (int) $locked->cinema_id, 422);
+            if ($locked->status !== 'pending') {
+                throw ValidationException::withMessages(['refund' => 'Yêu cầu này đã được xử lý.']);
+            }
+            $locked->update(['status' => 'rejected', 'rejection_reason' => trim($data['rejection_reason']),
+                'rejected_by' => $request->user()->id, 'rejected_at' => now()]);
+
+            return back()->with('success', 'Đã từ chối hoàn tiền và lưu lý do. Vé vẫn còn hiệu lực.');
+        }, 3);
+    }
 
     public function approve(Request $request, RefundRequest $refund, MembershipService $membership)
     {
@@ -64,16 +94,23 @@ class RefundController extends Controller
 
     public function settle(Request $request, RefundRequest $refund)
     {
-        abort_unless(in_array($request->user()->role, ['admin', 'manager'], true), 403);
+        abort_unless(in_array($request->user()->role, ['admin', 'manager', 'staff'], true), 403);
         $cinemaId = AssignedCinema::id($request->user());
         abort_if($cinemaId && (int) $refund->cinema_id !== $cinemaId, 403);
         if (! Schema::hasColumn('refund_requests', 'settled_at')) {
             throw ValidationException::withMessages(['refund' => 'Cần cập nhật cấu trúc dữ liệu trước khi xác nhận đã hoàn tiền.']);
         }
-        $data = $request->validate(['settlement_reference' => ['nullable', 'string', 'max:120']]);
+        $data = $request->validate([
+            'refund_code' => ['nullable', 'string', 'max:20'],
+            'settlement_reference' => ['nullable', 'string', 'max:120'],
+            'cash_handed_over' => ['sometimes', 'accepted'],
+        ]);
 
         return DB::transaction(function () use ($refund, $request, $data) {
             $payment = Payment::whereKey($refund->payment_id)->lockForUpdate()->firstOrFail();
+            abort_unless($payment->method === 'cash'
+                ? $request->user()->role === 'staff'
+                : in_array($request->user()->role, ['admin', 'manager'], true), 403);
             $locked = RefundRequest::whereKey($refund->id)->lockForUpdate()->firstOrFail();
             abort_unless($locked->food_order_id === null && $locked->ticket_id !== null, 422);
             $ticket = Ticket::with('showtime.room')->whereKey($locked->ticket_id)->firstOrFail();
@@ -101,18 +138,27 @@ class RefundController extends Controller
                 $shift = CashierShift::where('cashier_id', $request->user()->id)
                     ->where('cinema_id', $locked->cinema_id)->where('active_claim', 1)->lockForUpdate()->first();
                 if (! $shift) {
-                    throw ValidationException::withMessages(['shift' => 'Mở ca thu ngân của rạp này trước khi xác nhận hoàn tiền mặt.']);
+                    throw ValidationException::withMessages(['shift' => 'Bạn cần tham gia ca thu ngân của rạp này trước khi xác nhận hoàn tiền mặt.']);
                 }
-            }
-            if ($reference === '') {
-                throw ValidationException::withMessages(['settlement_reference' => 'Nhập mã biên nhận hoặc tham chiếu giao dịch hoàn tiền đã thực hiện.']);
+                if (! $request->boolean('cash_handed_over')) {
+                    throw ValidationException::withMessages(['cash_handed_over' => 'Xác nhận đã trao đủ tiền mặt cho khách trước khi cấp phiếu chi.']);
+                }
+            } elseif ($reference === '') {
+                throw ValidationException::withMessages(['settlement_reference' => 'Nhập mã tham chiếu giao dịch hoàn tiền đã thực hiện.']);
+            } elseif (! hash_equals($locked->referenceCode(), trim($data['refund_code'] ?? ''))) {
+                throw ValidationException::withMessages(['refund_code' => 'Mã yêu cầu hoàn không khớp. Kiểm tra lại mã hiển thị trước khi xác nhận.']);
             }
 
+            $settledAt = now();
+            if ($payment->method === 'cash') $reference = CashRefundReceipt::reference($locked->id, $settledAt);
             $locked->update(['status' => 'succeeded', 'settled_by' => $request->user()->id,
-                'settled_at' => now(), 'settlement_reference' => $reference ?: null,
+                'settled_at' => $settledAt, 'settlement_reference' => $reference,
                 'cashier_shift_id' => $shift?->id]);
 
-            return back()->with('success', 'Đã ghi nhận tiền hoàn '.number_format($locked->amount, 0, ',', '.').' đ đã được chi.');
+            $success = 'Đã ghi nhận tiền hoàn '.number_format($locked->amount, 0, ',', '.').' đ đã được chi.';
+            return $payment->method === 'cash'
+                ? redirect()->route('admin.refunds.receipt', $locked)->with('success', $success)
+                : back()->with('success', $success);
         }, 3);
     }
 

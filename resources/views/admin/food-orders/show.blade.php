@@ -62,26 +62,72 @@
     @if($errors->any())
         <div class="ad-panel food-admin__alert" data-inline-notification role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>
     @endif
-    <section class="ad-panel" aria-labelledby="food-refund-title">
+    <section class="ad-panel food-detail__refund" aria-labelledby="food-refund-title">
         <div class="food-detail__section-title">
             <span class="food-detail__section-icon food-detail__section-icon--blue">@include('admin.partials.icon', ['name' => 'wallet', 'size' => 19])</span>
             <div><span class="ad-kicker">CHỨNG TỪ HOÀN TIỀN</span><h2 id="food-refund-title">Hoàn bắp nước</h2></div>
         </div>
         @if($refund)
-            <p class="food-detail__note">{{ $refund->status === 'pending' ? 'Chờ quản lý duyệt' : ($refund->status === 'approved' ? 'Đã duyệt · chưa xác nhận chi' : ($refundSettled ? 'Đã hoàn tiền theo chứng từ' : 'Cần đối soát trạng thái')) }} · {{ number_format((float) $refund->amount, 2, ',', '.') }} đ</p>
-            <p class="food-detail__note">Lý do: {{ $refund->reason }} · Người yêu cầu: {{ $refund->requester?->name ?? 'Hệ thống' }}</p>
+            <div class="food-detail__refund-summary">
+                <div class="food-detail__refund-status food-detail__refund-status--{{ $refund->status }}">
+                    <span>{{ $refund->status === 'pending' ? 'Chờ quản lý duyệt' : ($refund->status === 'approved' ? 'Đã duyệt · chưa xác nhận chi' : ($refund->status === 'rejected' ? 'Đã từ chối hoàn tiền' : ($refundSettled ? 'Đã hoàn tiền theo chứng từ' : 'Cần đối soát trạng thái'))) }}</span>
+                    <strong>{{ number_format((float) $refund->amount, 0, ',', '.') }} đ</strong>
+                </div>
+                <p>Lý do: {{ $refund->reason }} · Người yêu cầu: {{ $refund->requester?->name ?? 'Hệ thống' }}</p>
+            </div>
             @if($refund->status === 'pending' && $canApproveRefund)
-                <form method="POST" action="{{ route('admin.food-refunds.approve', $refund) }}">@csrf
-                    <button class="ad-button" type="submit">Duyệt hoàn bắp nước</button>
-                </form>
-            @elseif($refund->status === 'approved' && $canApproveRefund)
-                <form method="POST" action="{{ route('admin.food-refunds.settle', $refund) }}" class="space-y-2">@csrf
-                    <label for="food-refund-reference-{{ $refund->id }}">Mã biên nhận / tham chiếu đã chi</label>
-                    <input id="food-refund-reference-{{ $refund->id }}" name="settlement_reference" maxlength="120" required class="w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-white" value="{{ old('settlement_reference') }}">
-                    <button class="ad-button" type="submit">Xác nhận tiền đã hoàn</button>
-                </form>
+                <div class="food-detail__refund-decisions">
+                    <form class="food-detail__refund-approve" method="POST" action="{{ route('admin.food-refunds.approve', $refund) }}">@csrf
+                        <div><strong>Duyệt yêu cầu</strong><p>Đơn bắp nước sẽ được hủy; khoản hoàn chờ xác nhận sau khi đã chi tiền cho khách.</p></div>
+                        <button class="ad-button primary" type="submit">Duyệt hoàn bắp nước</button>
+                    </form>
+                    <form class="food-detail__refund-reject" method="POST" action="{{ route('admin.food-refunds.reject', $refund) }}" data-confirm="Từ chối yêu cầu hoàn bắp nước #{{ $order->id }} với lý do đã nhập?">@csrf
+                        <div>
+                            <strong>Từ chối yêu cầu</strong>
+                            <label for="food-refund-rejection-reason">Lý do từ chối hoàn tiền</label>
+                            <textarea id="food-refund-rejection-reason" name="rejection_reason" required minlength="5" maxlength="500" rows="2" placeholder="Nêu rõ lý do để thông báo cho khách">{{ old('rejection_reason') }}</textarea>
+                            @error('rejection_reason')<small role="alert">{{ $message }}</small>@enderror
+                        </div>
+                        <button class="ad-button food-detail__refund-reject-button" type="submit">Từ chối hoàn tiền</button>
+                    </form>
+                </div>
+            @elseif($refund->status === 'approved')
+                <div class="food-detail__refund-code"><span>Mã yêu cầu hoàn · dùng làm nội dung chuyển tiền</span><strong>{{ $refund->referenceCode() }}</strong></div>
+                @if($refund->payment?->method === 'cash')
+                    @if(auth()->user()->role === 'staff')
+                        @if($cashPayoutShiftOpen)
+                            <p class="food-detail__note">Trao đủ tiền mặt cho khách từ ca đang mở, sau đó xác nhận để hệ thống cấp phiếu chi.</p>
+                            <form method="POST" action="{{ route('admin.food-refunds.settle', $refund) }}" class="space-y-2" data-confirm="Xác nhận đã trao {{ number_format((float) $refund->amount, 0, ',', '.') }} đ từ ca của bạn cho khách?">@csrf
+                                <label class="food-detail__cash-confirm" for="food-cash-handed-over-{{ $refund->id }}"><input id="food-cash-handed-over-{{ $refund->id }}" name="cash_handed_over" type="checkbox" value="1" required> Tôi đã trao đủ {{ number_format((float) $refund->amount, 0, ',', '.') }} đ tiền mặt cho khách.</label>
+                                @error('cash_handed_over')<small role="alert">{{ $message }}</small>@enderror
+                                <button class="ad-button" type="submit">Xác nhận đã trả tiền và cấp phiếu chi</button>
+                            </form>
+                        @else
+                            <p class="food-detail__note">Nhân viên cần <a href="{{ route('admin.cashier-shifts.index') }}">tham gia ca thu ngân</a> của rạp này trước khi chi tiền mặt.</p>
+                        @endif
+                    @else
+                        <p class="food-detail__note">Yêu cầu đã được duyệt. Nhân viên đang trực ca tại rạp sẽ trao tiền mặt, xác nhận chi và cấp phiếu chi.</p>
+                    @endif
+                @elseif($canApproveRefund)
+                    <form method="POST" action="{{ route('admin.food-refunds.settle', $refund) }}" class="space-y-2" data-confirm="Chỉ xác nhận sau khi đã thực sự hoàn {{ number_format((float) $refund->amount, 0, ',', '.') }} đ cho khách.">@csrf
+                        <label for="food-refund-code-{{ $refund->id }}">Nhập lại mã yêu cầu hoàn để đối chiếu</label>
+                        <input id="food-refund-code-{{ $refund->id }}" name="refund_code" maxlength="20" required autocomplete="off" aria-invalid="{{ $errors->has('refund_code') ? 'true' : 'false' }}" class="w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-white" value="{{ old('refund_code') }}">
+                        @error('refund_code')<small class="food-detail__refund-code-error" role="alert">{{ $message }}</small>@enderror
+                        <label for="food-refund-reference-{{ $refund->id }}">Mã giao dịch hoàn do ngân hàng cung cấp</label>
+                        <p class="food-detail__note">Sau khi chuyển tiền, nhập mã giao dịch trên chứng từ ngân hàng vào ô này.</p>
+                        <input id="food-refund-reference-{{ $refund->id }}" name="settlement_reference" maxlength="120" required class="w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-white" placeholder="Ví dụ: mã giao dịch trên biên lai ngân hàng" value="{{ old('settlement_reference') }}">
+                        @error('settlement_reference')<small role="alert">{{ $message }}</small>@enderror
+                        <button class="ad-button" type="submit">Xác nhận tiền đã hoàn</button>
+                    </form>
+                @else
+                    <p class="food-detail__note">Đang chờ Admin/Manager xác nhận giao dịch hoàn tiền.</p>
+                @endif
+            @elseif($refund->status === 'rejected')
+                <p class="food-detail__note">Lý do từ chối: {{ $refund->rejection_reason }} · {{ $refund->rejecter?->name ?? 'Quản lý' }} · {{ $refund->rejected_at?->format('H:i · d/m/Y') }}</p>
+                <p class="food-detail__note">Đơn vẫn còn hiệu lực để giao bắp nước. Yêu cầu hoàn này không thể gửi lại.</p>
             @elseif($refundSettled)
-                <p class="food-detail__note">Đã chi lúc {{ $refund->settled_at?->format('H:i · d/m/Y') }} · {{ $refund->settler?->name ?? 'Quản lý' }} · Tham chiếu {{ $refund->settlement_reference }}</p>
+                <p class="food-detail__note">Đã chi lúc {{ $refund->settled_at?->format('H:i · d/m/Y') }} · {{ $refund->settler?->name ?? 'Nhân viên' }} · Tham chiếu {{ $refund->settlement_reference }}</p>
+                @if(\App\Support\CashRefundReceipt::isIssued($refund))<a class="ad-button" href="{{ route('admin.refunds.receipt', $refund) }}">Xem / in phiếu chi tiền mặt</a>@endif
             @endif
         @elseif($canRequestRefund)
             <p class="food-detail__note">Chỉ gửi yêu cầu khi khách chưa nhận bất kỳ phần hoặc thành phần nào. Quản lý sẽ duyệt và xác nhận chi riêng.</p>
@@ -243,7 +289,7 @@
                         </dd></div>
                     @endif
                     <div><dt>Thanh toán</dt><dd>{{ $paid ? 'Đã thanh toán' : ($payment?->status === 'refunded' ? 'Đã hoàn tiền' : 'Chưa thanh toán') }}</dd></div>
-                    <div><dt>Phương thức</dt><dd>{{ ['cash' => 'Tiền mặt', 'bank_transfer' => 'Chuyển khoản', 'complimentary' => 'Đơn 0 đ (ưu đãi)', 'momo' => 'MoMo', 'vnpay' => 'VNPay'][$payment?->method ?? ''] ?? ($payment?->method ?: '—') }}</dd></div>
+                    <div><dt>Phương thức</dt><dd>{{ ['cash' => 'Tiền mặt', 'bank_transfer' => 'Ngân hàng', 'complimentary' => 'Đơn 0 đ (ưu đãi)', 'momo' => 'MoMo', 'vnpay' => 'VNPay'][$payment?->method ?? ''] ?? ($payment?->method ?: '—') }}</dd></div>
                     @if($order->order?->cash_received !== null)
                         <div><dt>Tiền khách đưa</dt><dd>{{ number_format($order->order->cash_received, 0, ',', '.') }} đ</dd></div>
                         <div><dt>Tiền thối</dt><dd>{{ number_format($order->order->cash_change, 0, ',', '.') }} đ</dd></div>

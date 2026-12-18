@@ -3,7 +3,7 @@
 @section('title', 'Bảng phân quyền')
 
 @push('styles')
-    <link rel="stylesheet" href="{{ asset('assets/css/admin/permissions.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/css/admin/permissions.css') }}?v={{ filemtime(public_path('assets/css/admin/permissions.css')) }}">
 @endpush
 
 @section('content')
@@ -30,29 +30,6 @@
                 <strong>{{ in_array('*', $role['permissions'], true) ? 'Toàn quyền' : count($role['permissions']).' quyền' }}</strong>
             </article>
         @endforeach
-    </section>
-
-    <section class="permission-panel">
-        <div class="permission-panel__head">
-            <div><span>Ma trận quyền</span><h3>Quyền theo từng loại admin</h3></div>
-            <p>✓ Có quyền</p>
-        </div>
-        <div class="permission-table-wrap">
-            <table class="permission-table">
-                <thead><tr><th>Chức năng</th>@foreach($roles as $role)<th>{{ $role['label'] }}</th>@endforeach</tr></thead>
-                <tbody>
-                    @foreach($features as $permission => $label)
-                        <tr>
-                            <td>{{ $label }}</td>
-                            @foreach($roles as $role)
-                                @php($allowed = in_array('*', $role['permissions'], true) || in_array($permission, $role['permissions'], true))
-                                <td><span class="permission-mark {{ $allowed ? 'is-allowed' : 'is-denied' }}">{{ $allowed ? '✓' : '—' }}</span></td>
-                            @endforeach
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
     </section>
 
     <section class="permission-panel">
@@ -99,5 +76,28 @@
             @endforelse
         </div>
     </section>
+
+    <details class="permission-panel permission-matrix">
+        <summary class="permission-panel__head permission-matrix__summary">
+            <div><span>Ma trận quyền</span><h3>Quyền theo từng loại admin</h3></div>
+            <span class="permission-matrix__toggle"><span class="permission-matrix__open-label">Mở bảng quyền</span><span class="permission-matrix__close-label">Rút gọn</span></span>
+        </summary>
+        <div class="permission-table-wrap">
+            <table class="permission-table">
+                <thead><tr><th>Chức năng</th>@foreach($roles as $role)<th>{{ $role['label'] }}</th>@endforeach</tr></thead>
+                <tbody>
+                    @foreach($features as $permission => $label)
+                        <tr>
+                            <td>{{ $label }}</td>
+                            @foreach($roles as $role)
+                                @php($allowed = in_array('*', $role['permissions'], true) || in_array($permission, $role['permissions'], true))
+                                <td><span class="permission-mark {{ $allowed ? 'is-allowed' : 'is-denied' }}">{{ $allowed ? '✓' : '—' }}</span></td>
+                            @endforeach
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </details>
 </div>
 @endsection

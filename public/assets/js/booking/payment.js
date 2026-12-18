@@ -28,6 +28,10 @@
   const promoRow = document.getElementById('promoRow');
   const promoValue = document.getElementById('promoValue');
   const grandTotalEl = document.getElementById('grandTotal');
+  const redeemInput = document.getElementById('redeemPoints');
+  const redeemAll = document.getElementById('redeemAll');
+  const redeemValue = Math.max(1, Number(root.dataset.redeemValue || 100));
+  const availablePoints = Math.max(0, Number(root.dataset.availablePoints || 0));
   const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
   let promoDiscount = Number(root.dataset.promoDiscount || 0);
@@ -66,7 +70,25 @@
       || holdExpiresAt <= Math.floor(Date.now() / 1000);
   };
   const renderDiscount = () => {
-    const amountDue = Math.round(Math.max(0, baseTotal - promoDiscount));
+    const beforeStars = Math.round(Math.max(0, baseTotal - promoDiscount));
+    const maxRedeem = root.dataset.redemptionEnabled === 'true'
+      ? Math.min(availablePoints, Math.floor(Math.max(0, beforeStars - 1) / redeemValue)) : 0;
+    let redeemPoints = redeemInput ? Math.floor(Number(redeemInput.value) || 0) : 0;
+    redeemPoints = Math.max(0, Math.min(maxRedeem, redeemPoints));
+    if (redeemInput) {
+      redeemInput.max = String(maxRedeem);
+      redeemInput.value = String(redeemPoints);
+    }
+    const redeemDiscount = redeemPoints * redeemValue;
+    const amountDue = beforeStars - redeemDiscount;
+    const redeemRow = document.getElementById('redeemRow');
+    if (redeemRow) redeemRow.style.display = redeemPoints === 0 ? 'none' : 'flex';
+    const redeemCount = document.getElementById('redeemCount');
+    if (redeemCount) redeemCount.textContent = new Intl.NumberFormat('vi-VN').format(redeemPoints);
+    const redeemAmount = document.getElementById('redeemValue');
+    if (redeemAmount) redeemAmount.textContent = '-' + fmt(redeemDiscount);
+    const redeemField = document.getElementById('payRedeemPoints');
+    if (redeemField) redeemField.value = String(redeemPoints);
     if (promoRow) promoRow.style.display = appliedCode || promoDiscount > 0 ? 'flex' : 'none';
     if (promoValue) promoValue.textContent = '-' + fmt(promoDiscount);
     const summaryCode = document.getElementById('summaryPromoCode');
@@ -157,6 +179,11 @@
   };
 
   promoForm?.addEventListener('submit', event => { event.preventDefault(); applyPromo(); });
+  redeemInput?.addEventListener('input', renderDiscount);
+  redeemAll?.addEventListener('click', () => {
+    if (redeemInput) redeemInput.value = redeemInput.max || '0';
+    renderDiscount();
+  });
   promoCode?.addEventListener('input', updatePromoControls);
   voucherButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -213,9 +240,14 @@
     if (modalDiscountLabel) modalDiscountLabel.textContent = appliedCode ? (stackedPromo ? 'Ưu đãi hạng + mã' : 'Khuyến mãi') : 'Ưu đãi thành viên';
     const promoDiscountLabel = document.getElementById('modalPromoValue');
     if (promoDiscountLabel) promoDiscountLabel.textContent = '-' + fmt(promoDiscount);
+    const modalRedeemRow = document.getElementById('modalRedeemRow');
+    const currentPoints = Number(document.getElementById('payRedeemPoints')?.value || 0);
+    if (modalRedeemRow) modalRedeemRow.style.display = currentPoints === 0 ? 'none' : 'flex';
+    const modalRedeemValue = document.getElementById('modalRedeemValue');
+    if (modalRedeemValue) modalRedeemValue.textContent = '-' + fmt(currentPoints * redeemValue);
     const modalTotal = document.getElementById('modalTotal');
     if (modalTotal) {
-      modalTotal.textContent = fmt(baseTotal - promoDiscount);
+      modalTotal.textContent = document.getElementById('grandTotal')?.textContent || fmt(baseTotal - promoDiscount);
     }
     if (modalSeatsDisplay && paySeats) {
       modalSeatsDisplay.textContent = paySeats.value || 'N/A';
@@ -249,7 +281,8 @@
     if (promoField) {
       promoField.value = appliedCode;
     }
-    const amountDue = Math.round(Math.max(0, baseTotal - promoDiscount));
+    renderDiscount();
+    const amountDue = Number(document.getElementById('payQuotedAmount')?.value || 0);
     if (totalField) totalField.value = amountDue;
     const quotedField = document.getElementById('payQuotedAmount');
     if (quotedField) quotedField.value = amountDue;

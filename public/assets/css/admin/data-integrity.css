@@ -1,0 +1,23 @@
+.integrity-page { max-width: none; }
+.integrity-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin:24px 0; }
+.integrity-summary article { background:#10243c; border:1px solid #294663; border-radius:16px; padding:22px; display:grid; gap:10px; }
+.integrity-summary span { color:#9bc6eb; font-size:14px; }
+.integrity-summary strong { color:#f7fbff; font-size:24px; overflow-wrap:anywhere; }
+.integrity-summary .has-issues { border-color:#f47463; }
+.integrity-summary .has-issues strong { color:#ff9f90; }
+.integrity-note { color:#a9cae7; line-height:1.6; margin:18px 0 24px; }
+.integrity-section { margin:18px 0; padding:24px; }
+.integrity-section h2 { color:#f7fbff; font-size:21px; font-weight:700; margin:0 0 20px; display:flex; align-items:center; gap:12px; }
+.integrity-section h2 span { color:#a6d5ff; font-size:15px; background:#193653; border-radius:999px; padding:4px 10px; }
+.integrity-table-wrap { overflow-x:auto; }
+.integrity-table { width:100%; border-collapse:collapse; min-width:570px; color:#e6f3ff; }
+.integrity-table th,.integrity-table td { padding:13px 16px; border-bottom:1px solid #294663; text-align:right; }
+.integrity-table th:first-child,.integrity-table td:first-child { text-align:left; }
+.integrity-table th { color:#9bc6eb; font-size:13px; }
+.integrity-issue { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:14px 0; border-bottom:1px solid #294663; color:#f0f7ff; }
+.integrity-issue:last-child { border-bottom:0; }
+.integrity-issue div { display:grid; gap:6px; min-width:0; }
+.integrity-issue small { color:#9bc6eb; overflow-wrap:anywhere; }
+.integrity-issue b { color:#ff9f90; font-size:18px; }
+.integrity-empty { color:#9bc6eb; }
+@media (max-width:700px) { .integrity-summary { grid-template-columns:1fr; } .integrity-section { padding:18px; } }

@@ -156,7 +156,8 @@ class PaymentController extends Controller
                 ->with('error', 'Thời gian giữ ghế đã hết. Vui lòng chọn lại ghế.');
         }
 
-        $data = $request->validate(['payment_method' => ['required', Rule::in(PaymentMethod::onlineCodes())], 'promo_code' => ['nullable', 'string', 'max:50'], 'quoted_amount' => ['nullable', 'integer', 'min:0', 'max:999999999']],
+        $data = $request->validate(['payment_method' => ['required', Rule::in(PaymentMethod::onlineCodes())], 'promo_code' => ['nullable', 'string', 'max:50'], 'quoted_amount' => ['nullable', 'integer', 'min:0', 'max:999999999'],
+            'redeem_points' => ['nullable', 'integer', 'min:0', 'max:10000000']],
             ['payment_method.in'=>'Phương thức đã tạm dừng hoặc không hợp lệ. Vui lòng chọn lại.']);
         $code = strtoupper(trim($data['promo_code'] ?? ''));
         $promotion = null;
@@ -200,15 +201,17 @@ class PaymentController extends Controller
         try {
             $quote = $this->promotionService->quote($promotion, $request->user(), $ticketTotal,
                 $comboTotal, $showtime->room?->cinema_id);
+            $redemption = $this->membership->redemptionQuote($request->user(),
+                (int) ($data['redeem_points'] ?? 0), $quote['amount_due']);
         } catch (ValidationException $exception) {
             return redirect()->route('booking.payment', $showtime)->with('error', $exception->getMessage());
         }
-        if (isset($data['quoted_amount']) && (int) $data['quoted_amount'] !== $quote['amount_due']) {
+        if (isset($data['quoted_amount']) && (int) $data['quoted_amount'] !== $redemption['amount_due']) {
             return redirect()->route('booking.payment', $showtime)
                 ->with('error', 'Giá vé hoặc ưu đãi đã thay đổi. Vui lòng xem lại số tiền và xác nhận lại.');
         }
         if ($realVnpay) {
-            if (! isset($data['quoted_amount']) || $quote['amount_due'] < 1) {
+            if ($redemption['points'] > 0 || ! isset($data['quoted_amount']) || $quote['amount_due'] < 1) {
                 return redirect()->route('booking.payment', $showtime)
                     ->with('error', 'Đơn hàng không cần thu tiền qua VNPay. Vui lòng chọn lại phương thức thanh toán.');
             }
@@ -253,7 +256,8 @@ class PaymentController extends Controller
             'showtime_id' => $showtime->id, 'promo_code' => $code, 'method' => $method, 'mode' => 'demo',
             'hold_token' => $activeHold['token'], 'idempotency_key' => $idempotencyKey,
             'combo_total' => $comboTotal,
-            'quoted_amount' => $quote['amount_due'],
+            'quoted_amount' => $redemption['amount_due'],
+            'redeem_points' => $redemption['points'],
             'combo_items' => session('booking.combo_items', []),
         ]);
         return $this->demoPaymentReturn($showtime, $code);

@@ -25,7 +25,7 @@ class AdminNavigationTest extends TestCase
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']));
         $sections = [
-            'movies' => 'Phim', 'genres' => 'Thể loại phim', 'banners' => 'Quản lý banner', 'cinema-corner' => 'Góc Điện Ảnh',
+            'movies' => 'Phim', 'genres' => 'Phim', 'banners' => 'Quản lý banner', 'cinema-corner' => 'Góc Điện Ảnh',
             'showtimes' => 'Suất chiếu', 'cinemas' => 'Hệ thống rạp', 'rooms' => 'Phòng chiếu',
             'seats' => 'Sơ đồ ghế', 'users' => 'Người dùng', 'gifts' => 'Quà tặng thành viên',
             'foods' => 'Dịch vụ & đồ ăn', 'promotions' => 'Khuyến mãi',
@@ -37,8 +37,10 @@ class AdminNavigationTest extends TestCase
         }
         foreach ([
             'admin.dashboard' => 'Bảng điều khiển', 'admin.website.index' => 'Quản lý website',
-            'admin.header.edit' => 'Header & website', 'admin.footer.edit' => 'Quản lý footer',
-            'admin.monthly-movies.index' => 'Phim hay tháng',
+            'admin.header-footer.index' => 'Header & Footer',
+            'admin.staff-requests.index' => 'Yêu cầu',
+            'admin.header.edit' => 'Header & Footer', 'admin.footer.edit' => 'Header & Footer',
+            'admin.monthly-movies.index' => 'Phim',
             'admin.showtimes.schedule' => 'Lịch chiếu',
             'admin.tickets.index' => 'Quản lý vé', 'admin.tickets.create' => 'Quản lý vé', 'admin.tickets.show' => 'Quản lý vé',
             'admin.food-orders.index' => 'Quản lý bắp nước', 'admin.food-orders.create' => 'Quản lý bắp nước', 'admin.food-orders.show' => 'Quản lý bắp nước',
@@ -74,6 +76,73 @@ class AdminNavigationTest extends TestCase
         $this->assertSame(route('admin.food-orders.index'), $links->item(1)->getAttribute('href'));
     }
 
+    public function test_monthly_movies_and_genres_are_accessed_from_movies_page(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $document = new DOMDocument();
+        @$document->loadHTML('<?xml encoding="utf-8" ?>'.view('admin.components.sidebar')->render());
+        $xpath = new DOMXPath($document);
+        $links = $xpath->query('//a[contains(concat(" ", normalize-space(@class), " "), " sidebar-link ")]');
+        $movieLinks = array_filter(iterator_to_array($links), fn ($link) => $link->getAttribute('href') === route('admin.movies.index'));
+        $this->assertCount(1, $movieLinks);
+        $this->assertCount(0, $xpath->query('//a[@href="'.route('admin.monthly-movies.index').'"]'));
+        $this->assertCount(0, $xpath->query('//a[@href="'.route('admin.genres.index').'"]'));
+
+        $page = $this->get(route('admin.movies.index'))->assertOk();
+        $page->assertSee(route('admin.monthly-movies.index'), false);
+        $page->assertSee(route('admin.genres.index'), false);
+    }
+
+    public function test_header_and_footer_share_one_visible_sidebar_entry(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $document = new DOMDocument();
+        @$document->loadHTML('<?xml encoding="utf-8" ?>'.view('admin.components.sidebar')->render());
+        $xpath = new DOMXPath($document);
+        $this->assertCount(1, $xpath->query('//a[@href="'.route('admin.header-footer.index').'"]'));
+        $this->assertCount(0, $xpath->query('//a[@href="'.route('admin.header.edit').'"]'));
+        $this->assertCount(0, $xpath->query('//a[@href="'.route('admin.footer.edit').'"]'));
+
+        $page = $this->get(route('admin.header-footer.index'))->assertOk();
+        $page->assertSee('Header & thông tin website', false);
+        $page->assertSee(route('admin.footer.edit'), false);
+
+        $document = new DOMDocument();
+        @$document->loadHTML('<?xml encoding="utf-8" ?>'.$page->getContent());
+        $xpath = new DOMXPath($document);
+        $this->assertCount(1, $xpath->query('//nav[contains(concat(" ", normalize-space(@class), " "), " hf-tabs ")]//a[@aria-current="page" and @href="'.route('admin.header-footer.index').'"]'));
+
+        $footer = $this->get(route('admin.footer.edit'))->assertOk();
+        $footer->assertSee(route('admin.header-footer.index'), false);
+        $document = new DOMDocument();
+        @$document->loadHTML('<?xml encoding="utf-8" ?>'.$footer->getContent());
+        $xpath = new DOMXPath($document);
+        $this->assertCount(1, $xpath->query('//nav[contains(concat(" ", normalize-space(@class), " "), " hf-tabs ")]//a[@aria-current="page" and @href="'.route('admin.footer.edit').'"]'));
+    }
+
+    public function test_header_footer_entry_shows_only_authorized_settings(): void
+    {
+        $this->actingAs(User::factory()->create([
+            'role' => 'staff',
+            'admin_permissions' => ['dashboard.view', 'footer.manage'],
+        ]));
+
+        $this->get(route('admin.header-footer.index'))
+            ->assertRedirect(route('admin.footer.edit'));
+        $page = $this->get(route('admin.footer.edit'))->assertOk();
+        $document = new DOMDocument();
+        @$document->loadHTML('<?xml encoding="utf-8" ?>'.$page->getContent());
+        $xpath = new DOMXPath($document);
+        $this->assertCount(1, $xpath->query('//nav[contains(concat(" ", normalize-space(@class), " "), " hf-tabs ")]//a[@href="'.route('admin.footer.edit').'"]'));
+        $this->assertCount(0, $xpath->query('//nav[contains(concat(" ", normalize-space(@class), " "), " hf-tabs ")]//a[@href="'.route('admin.header-footer.index').'"]'));
+
+        $this->actingAs(User::factory()->create([
+            'role' => 'staff',
+            'admin_permissions' => ['dashboard.view'],
+        ]));
+        $this->get(route('admin.header-footer.index'))->assertForbidden();
+    }
+
     private function assertActiveMenu(string $name, string $label, array $query = []): void
     {
         $route = Route::getRoutes()->getByName($name);
@@ -89,7 +158,7 @@ class AdminNavigationTest extends TestCase
         $xpath = new DOMXPath($document);
         $active = $xpath->query('//a[contains(concat(" ", normalize-space(@class), " "), " is-active ")]');
         $this->assertCount(1, $active, $name);
-        $this->assertSame($label, trim($active->item(0)->textContent), $name);
+        $this->assertSame($label, trim($active->item(0)->getElementsByTagName('span')->item(1)->textContent), $name);
         $this->assertSame('page', $active->item(0)->getAttribute('aria-current'), $name);
     }
 }

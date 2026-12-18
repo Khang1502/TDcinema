@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
 
 class RevenueReportService
 {
-    public const METHODS = ['cash' => 'Tiền mặt', 'bank_transfer' => 'Chuyển khoản', 'complimentary' => 'Đơn 0 đ (ưu đãi)', 'momo' => 'MoMo', 'vnpay' => 'VNPay'];
+    public const METHODS = ['cash' => 'Tiền mặt', 'bank_transfer' => 'Ngân hàng', 'complimentary' => 'Đơn 0 đ (ưu đãi)', 'momo' => 'MoMo', 'vnpay' => 'VNPay'];
     public const STATUSES = ['paid' => 'Đã thanh toán', 'refunded' => 'Đã hoàn tiền', 'refund' => 'Khoản hoàn đã chi', 'failed' => 'Thất bại'];
 
     public function payments(array $filters): Builder

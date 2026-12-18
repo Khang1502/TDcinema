@@ -192,7 +192,8 @@ class AdminDashboardTest extends TestCase
         $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
         $zip->close();
         $this->assertStringContainsString('<v>0</v>', $sheet);
-        $this->assertStringNotContainsString('<v>70000</v>', $sheet);
+        $this->assertStringContainsString('Tổng doanh thu vé và bắp nước (VND)', $sheet);
+        $this->assertStringContainsString('<v>70000</v>', $sheet);
     }
 
     public function test_settled_refund_reduces_dashboard_card_chart_and_export_on_payout_date(): void
@@ -397,6 +398,6 @@ class AdminDashboardTest extends TestCase
         $xpath=new \DOMXPath($dom);
         $nodes=$xpath->query('//div[contains(@class,"sidebar-group")][p[text()="Giao diện và nội dung"]]/a');
         $routes=[]; foreach($nodes as $node) $routes[]=$node->getAttribute('href');
-        $this->assertSame(array_map(fn ($route)=>route($route),['admin.header.edit','admin.banners.index','admin.footer.edit','admin.movies.index','admin.monthly-movies.index','admin.genres.index']),array_slice($routes,0,6));
+        $this->assertSame(array_map(fn ($route)=>route($route),['admin.header-footer.index','admin.banners.index','admin.movies.index','admin.cinema-corner.index','admin.showtimes.index','admin.showtimes.schedule']),array_slice($routes,0,6));
     }
 }

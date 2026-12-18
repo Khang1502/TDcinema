@@ -48,6 +48,8 @@ class FakePaymentController extends Controller
                 'ticketTotal' => $receipt['ticket_total'], 'comboTotal' => $receipt['combo_total'],
                 'grandTotal' => $order->total_amount, 'promoDiscount' => $receipt['promo_discount'],
                 'appliedPromoCode' => $receipt['promo_code'], 'pointsEarned' => $receipt['points_earned'],
+                'pointsRedeemed' => $receipt['points_redeemed'] ?? 0,
+                'redemptionDiscount' => $receipt['redemption_discount'] ?? 0,
                 'bookingCode' => $receiptCode, 'foodPickupCode' => $order->foodOrders()->exists() ? $receiptCode : null,
                 'orderId' => $order->id,
                 'qrUrl' => $qrSvg ? 'data:image/svg+xml;base64,'.base64_encode($qrSvg) : null,
@@ -127,7 +129,8 @@ class FakePaymentController extends Controller
                     $comboItems, ($pending['promo_code'] ?? '') ?: null,
                     (int) $pending['quoted_amount'], (string) $pending['idempotency_key'],
                     (string) $pending['method'], (string) ($activeHold['token'] ?? ''),
-                    (int) ($activeHold['expires_at'] ?? 0)
+                    (int) ($activeHold['expires_at'] ?? 0),
+                    (int) ($pending['redeem_points'] ?? 0)
                 ));
                 session()->forget('promotion.preferred_code');
                 return $this->existingOrderView($order, $signature);
@@ -165,6 +168,8 @@ class FakePaymentController extends Controller
             'promoDiscount' => $promoDiscount,
             'appliedPromoCode' => $appliedPromoCode,
             'pointsEarned'  => $pointsEarned,
+            'pointsRedeemed' => 0,
+            'redemptionDiscount' => 0,
             'bookingCode'   => $bookingCode,
             'foodPickupCode'=> $foodPickupCode,
             'qrUrl'         => null,
@@ -182,7 +187,9 @@ class FakePaymentController extends Controller
         $ticketTotal = (float) $order->tickets->sum('price');
         $comboTotal = (float) $order->foodOrders->sum('total_price');
         $invoice = $order->invoices->first();
-        $promoDiscount = max(0, $ticketTotal + $comboTotal - (float) $order->total_amount);
+        $pointsRedeemed = (int) ($invoice?->points_redeemed ?? 0);
+        $redemptionDiscount = (float) ($invoice?->redemption_discount_amount ?? 0);
+        $promoDiscount = max(0, $ticketTotal + $comboTotal - (float) $order->total_amount - $redemptionDiscount);
         $appliedPromoCode = $invoice?->promotion?->code
             ?? ((float) ($invoice?->membership_discount ?? 0) > 0 ? $invoice?->membership_level_name : '');
         $pointsEarned = (int) ($invoice?->points_earned ?? 0);
@@ -196,6 +203,7 @@ class FakePaymentController extends Controller
             'ticket_total' => $ticketTotal, 'combo_total' => $comboTotal,
             'promo_discount' => $promoDiscount, 'promo_code' => $appliedPromoCode,
             'points_earned' => $pointsEarned,
+            'points_redeemed' => $pointsRedeemed, 'redemption_discount' => $redemptionDiscount,
         ]);
 
         return view('frontend.booking.confirm', [
@@ -204,6 +212,7 @@ class FakePaymentController extends Controller
             'ticketTotal' => $ticketTotal, 'comboTotal' => $comboTotal,
             'grandTotal' => $order->total_amount, 'promoDiscount' => $promoDiscount,
             'appliedPromoCode' => $appliedPromoCode, 'pointsEarned' => $pointsEarned,
+            'pointsRedeemed' => $pointsRedeemed, 'redemptionDiscount' => $redemptionDiscount,
             'bookingCode' => $receiptCode, 'foodPickupCode' => $order->foodOrders->isNotEmpty() ? $receiptCode : null,
             'orderId' => $order->id,
             'qrUrl' => $qrSvg ? 'data:image/svg+xml;base64,'.base64_encode($qrSvg) : null,

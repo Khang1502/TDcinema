@@ -127,6 +127,12 @@ class ShowtimeController extends Controller
         $defaultEnd = $request->query('end_time')
             ? Carbon::parse($request->query('end_time'))
             : (clone $defaultStart)->addHours(2);
+        if ($defaultStart <= now()) {
+            $defaultStart = now()->addHour()->startOfHour();
+            $defaultEnd = $defaultStart->copy()->addHours(2);
+        } elseif ($defaultEnd <= $defaultStart) {
+            $defaultEnd = $defaultStart->copy()->addHours(2);
+        }
 
         return view('admin.showtimes.create', compact(
             'movies',
@@ -144,6 +150,7 @@ class ShowtimeController extends Controller
         $data = $this->validatedData($request);
         return DB::transaction(function () use ($data) {
             $room = Room::with('cinema')->whereKey($data['room_id'])->lockForUpdate()->firstOrFail();
+            $this->assertFutureStart($data['start_time']);
             $this->assertActiveSchedule($data, $room);
             $conflicts = $this->findConflicts($data);
             if ($conflicts->isNotEmpty()) {
@@ -182,6 +189,9 @@ class ShowtimeController extends Controller
             $current = Showtime::whereKey($showtime->id)->lockForUpdate()->firstOrFail();
             if ((int) $current->room_id !== (int) $showtime->room_id) {
                 return back()->withInput()->withErrors(['room_id' => 'Suất chiếu đã được chuyển phòng. Vui lòng tải lại trang.']);
+            }
+            if ($current->start_time->format('Y-m-d\TH:i') !== $data['start_time']) {
+                $this->assertFutureStart($data['start_time']);
             }
             if ($current->status === 'cancelled' && $data['status'] === 'active'
                 && $current->tickets()->exists()) {
@@ -253,7 +263,7 @@ class ShowtimeController extends Controller
                 ->when($assignedCinemaId, fn ($rule) => $rule->where('cinema_id', $assignedCinemaId))],
             'start_time'  => ['required', 'date_format:Y-m-d\\TH:i'],
             'end_time'    => ['required', 'date_format:Y-m-d\\TH:i', 'after:start_time'],
-            'base_price'  => ['required', 'numeric', 'min:0'],
+            'base_price'  => ['required', 'numeric', 'between:0,99999999.99', 'regex:/\A[0-9]+(?:\.[0-9]{1,2})?\z/'],
             'status'      => ['required', 'in:active,cancelled'],
         ]);
         $this->assertActiveSchedule($data);
@@ -270,10 +280,22 @@ class ShowtimeController extends Controller
         if ($room->status !== 'active' || $room->cinema?->status !== 'active') {
             throw ValidationException::withMessages(['room_id' => 'Phòng hoặc rạp đang ngừng hoạt động.']);
         }
+        if (! $room->seats()->where('status', true)->exists()) {
+            throw ValidationException::withMessages(['room_id' => 'Phòng cần có ít nhất một ghế đang sử dụng trước khi mở suất chiếu.']);
+        }
         $movie = Movie::findOrFail($data['movie_id']);
         $minutes = Carbon::parse($data['start_time'])->diffInMinutes(Carbon::parse($data['end_time']));
         if ($minutes < (int) $movie->duration) {
             throw ValidationException::withMessages(['end_time' => 'Suất chiếu phải đủ thời lượng phim.']);
+        }
+    }
+
+    private function assertFutureStart(string $startTime): void
+    {
+        if (Carbon::parse($startTime) <= now()) {
+            throw ValidationException::withMessages([
+                'start_time' => 'Thời gian bắt đầu phải ở tương lai; không thể tạo hoặc dời suất chiếu về ngày giờ đã qua.',
+            ]);
         }
     }
 
@@ -285,8 +307,8 @@ class ShowtimeController extends Controller
         $assignedCinemaId = AssignedCinema::id($request->user());
         $data = $request->validate([
             'movie_id'    => ['required', \Illuminate\Validation\Rule::exists('movies', 'id')->where('status', 'now_showing')],
-            'source_date' => ['required', 'date'],
-            'target_date' => ['required', 'date'],
+            'source_date' => ['required', 'date_format:Y-m-d'],
+            'target_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'room_id'     => ['nullable', \Illuminate\Validation\Rule::exists('rooms', 'id')
                 ->when($assignedCinemaId, fn ($rule) => $rule->where('cinema_id', $assignedCinemaId))],
         ]);
@@ -321,6 +343,10 @@ class ShowtimeController extends Controller
 
         foreach ($sourceShowtimes as $source) {
             $startTime = Carbon::parse($source->start_time)->setDate($targetDay->year, $targetDay->month, $targetDay->day);
+            if ($startTime <= now()) {
+                $skipped[] = 'Suất #'.$source->id.' có giờ bắt đầu đã qua';
+                continue;
+            }
             $durationSeconds = (int)$source->start_time->diffInSeconds($source->end_time,false);
             if ($durationSeconds <= 0) {
                 $skipped[] = 'Suất #'.$source->id.' có thời gian kết thúc không hợp lệ';
@@ -364,7 +390,7 @@ class ShowtimeController extends Controller
 
         $message = "Đã sao chép {$created} suất chiếu sang {$targetDate}.";
         if (!empty($skipped)) {
-            $message .= ' Bỏ qua do trùng: ' . implode(' | ', $skipped);
+            $message .= ' Bỏ qua: ' . implode(' | ', $skipped);
             return redirect()->back()->with('warning', $message);
         }
 

@@ -34,7 +34,7 @@
         @endif
         @php $metrics = [
             ['key'=>'revenue','label'=>$stats['unallocated_captures'] > 0 ? 'Doanh thu đã phân loại' : 'Tổng doanh thu','value'=>$money($stats['revenue']),'hint'=>'Giao dịch đã thanh toán','icon'=>'wallet','tone'=>'orange'],
-            ['key'=>'bookings','label'=>'Vé đã thanh toán','value'=>number_format($stats['bookings'],0,',','.'),'hint'=>'Vé còn hiệu lực, gồm đã check-in','icon'=>'ticket-check','tone'=>'blue'],
+            ['key'=>'bookings','label'=>'Vé đã thanh toán','value'=>number_format($stats['bookings'],0,',','.'),'hint'=>'Gồm vé đã check-in và vé quá hạn','icon'=>'ticket-check','tone'=>'blue'],
             ['key'=>'active_users','label'=>'Khách đặt vé','value'=>number_format($stats['active_users'],0,',','.'),'hint'=>'Khách có vé đã thanh toán','icon'=>'users','tone'=>'purple'],
             ['key'=>'success_rate','label'=>'Thanh toán thành công','value'=>number_format($stats['success_rate']*100,1,',','.').'%','hint'=>number_format($stats['paid_transactions'],0,',','.').' / '.number_format($stats['transactions'],0,',','.').' giao dịch','icon'=>'circle-check','tone'=>'green'],
         ]; @endphp
@@ -132,6 +132,6 @@
     </div>
 
     @if($quickLinks->isNotEmpty())<section class="db-shortcuts" aria-label="Truy cập nhanh"><div class="db-shortcuts-heading"><h3>Truy cập nhanh</h3><span>Các tác vụ thường dùng</span></div><div class="db-shortcut-grid">@foreach($quickLinks as $link)<a href="{{ route($link['route']) }}"><i>@include('admin.partials.icon',['name'=>$link['icon'],'size'=>21])</i><div><strong>{{ $link['label'] }}</strong><span>{{ $link['hint'] }}</span></div>@include('admin.partials.icon',['name'=>'arrow-right','size'=>15])</a>@endforeach</div></section>@elseif(!$canReport && !count($operations))<section class="db-panel db-access-empty"><span class="db-empty-icon">@include('admin.partials.icon',['name'=>'shield-check','size'=>30])</span><h3>Chưa có tác vụ quản lý</h3><p>Liên hệ quản trị viên để được cấp quyền phù hợp với công việc.</p></section>@endif
-    @if($canReport)<p class="db-data-note">@include('admin.partials.icon',['name'=>'info','size'=>14]) Doanh thu, vé và khách đặt vé tính theo ngày thanh toán. Giao dịch thiếu ngày thanh toán dùng ngày tạo; tiền đã hoàn không tính vào doanh thu.</p>@endif
+    @if($canReport)<p class="db-data-note">@include('admin.partials.icon',['name'=>'info','size'=>14]) Doanh thu gồm tiền đã thu, trừ khoản hoàn đã chi theo ngày hoàn. Vé hủy chưa thanh toán không tạo doanh thu; vé đã thanh toán nhưng quá hạn hoặc chưa hoàn tiền vẫn nằm trong tiền đã thu. Số vé trên biểu đồ gồm vé quá hạn, không tính vé hủy theo yêu cầu.</p>@endif
 </div>
 @endsection

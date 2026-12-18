@@ -49,11 +49,12 @@
                 <legend>Quyền chức năng</legend>
                 @foreach($features as $permission => $label)
                     @php($sensitive = in_array($permission, ['permissions.manage', 'users.manage'], true))
+                    @php($managerOnly = $permission === 'cashier-shifts.open' && $adminUser->role === 'staff')
                     <label class="permission-checkbox {{ $sensitive ? 'is-protected' : '' }}">
                         <input type="checkbox" name="permissions[]" value="{{ $permission }}"
                                @checked(in_array('*', old('permissions', $selectedPermissions), true) || in_array($permission, old('permissions', $selectedPermissions), true))
-                               @disabled($sensitive)>
-                        <span><strong>{{ $label }}</strong><small>{{ $sensitive ? 'Chỉ Super admin' : $permission }}</small></span>
+                               @disabled($sensitive || $managerOnly)>
+                        <span><strong>{{ $label }}</strong><small>{{ $sensitive ? 'Chỉ Super admin' : ($managerOnly ? 'Chỉ Admin và Manager' : $permission) }}</small></span>
                     </label>
                 @endforeach
             </fieldset>

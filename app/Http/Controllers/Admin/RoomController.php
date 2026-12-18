@@ -62,7 +62,11 @@ class RoomController extends Controller
     {
         $assignedCinemaId = AssignedCinema::id($request->user());
         abort_if($assignedCinemaId && (int) $room->cinema_id !== $assignedCinemaId, 403);
-        $data = $this->validatedData($request);
+        $data = $this->validatedData($request, $room->id);
+        if ($room->status === 'active' && $data['status'] !== 'active'
+            && $room->showtimes()->where('status', 'active')->where('start_time', '>', now())->exists()) {
+            throw ValidationException::withMessages(['status' => 'Phòng còn suất chiếu tương lai. Hãy xử lý các suất này trước khi ngừng hoạt động.']);
+        }
         if ((int) $room->cinema_id !== (int) $data['cinema_id'] && $room->showtimes()->exists()) {
             throw ValidationException::withMessages(['cinema_id' => 'Phòng đã có lịch chiếu; không thể chuyển sang rạp khác.']);
         }
@@ -79,6 +83,9 @@ class RoomController extends Controller
     {
         $assignedCinemaId = AssignedCinema::id(auth()->user());
         abort_if($assignedCinemaId && (int) $room->cinema_id !== $assignedCinemaId, 403);
+        if ($room->showtimes()->where('status', 'active')->where('start_time', '>', now())->exists()) {
+            throw ValidationException::withMessages(['status' => 'Phòng còn suất chiếu tương lai. Hãy xử lý các suất này trước khi xóa.']);
+        }
         if ($room->showtimes()->exists() || $room->seats()->whereHas('tickets')->exists()) {
             $room->update(['status' => 'inactive']);
             return redirect()->route('admin.rooms.index')->with('warning', 'Phòng có lịch sử suất chiếu/vé; đã chuyển sang ngưng hoạt động.');
@@ -91,13 +98,14 @@ class RoomController extends Controller
         return redirect()->route('admin.rooms.index')->with('success', 'Đã xoá phòng chiếu.');
     }
 
-    private function validatedData(Request $request): array
+    private function validatedData(Request $request, ?int $roomId = null): array
     {
         $assignedCinemaId = AssignedCinema::id($request->user());
         $data = $request->validate([
             'cinema_id'   => ['required', \Illuminate\Validation\Rule::exists('cinemas', 'id')
                 ->when($assignedCinemaId, fn ($rule) => $rule->where('id', $assignedCinemaId))],
-            'name'        => ['required', 'string', 'max:255'],
+            'name'        => ['required', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber(),
+                \Illuminate\Validation\Rule::unique('rooms', 'name')->where('cinema_id', $request->input('cinema_id'))->ignore($roomId)],
             'type'        => ['required', 'in:2D,3D,IMAX,VIP'],
             'total_seats' => ['nullable', 'integer', 'min:0', 'max:260'],
             'status'      => ['nullable', 'in:active,inactive,maintenance'],

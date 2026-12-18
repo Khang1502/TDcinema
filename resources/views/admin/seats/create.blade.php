@@ -52,12 +52,12 @@
         <div class="grid grid-cols-2 gap-4">
             <div>
                 <label for="seat-row" class="block text-sm text-slate-300 mb-1">Hàng ghế</label>
-                <input id="seat-row" type="text" name="seat_row" value="{{ old('seat_row') }}" placeholder="VD: A" maxlength="2" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+                <input id="seat-row" type="text" name="seat_row" value="{{ old('seat_row') }}" placeholder="VD: A" maxlength="2" pattern="[A-Z]{1,2}" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
                 @error('seat_row') <p class="text-red-400 text-sm mt-1">{{ $message }}</p> @enderror
             </div>
             <div>
                 <label for="seat-number" class="block text-sm text-slate-300 mb-1">Số ghế</label>
-                <input id="seat-number" type="number" name="seat_number" value="{{ old('seat_number') }}" placeholder="VD: 1" min="1" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+                <input id="seat-number" type="number" name="seat_number" value="{{ old('seat_number') }}" placeholder="VD: 1" min="1" max="260" step="1" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
                 @error('seat_number') <p class="text-red-400 text-sm mt-1">{{ $message }}</p> @enderror
             </div>
         </div>
@@ -74,7 +74,7 @@
             </div>
             <div>
                 <label for="seat-extra-price" class="block text-sm text-slate-300 mb-1">Phụ thu (đ)</label>
-                <input id="seat-extra-price" type="number" name="extra_price" value="{{ old('extra_price', 0) }}" min="0" step="any" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+                <input id="seat-extra-price" type="number" name="extra_price" value="{{ old('extra_price', 0) }}" min="0" max="999999.99" step="0.01" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
                 @error('extra_price') <p class="text-red-400 text-sm mt-1">{{ $message }}</p> @enderror
             </div>
             <div>

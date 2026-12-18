@@ -347,15 +347,30 @@ class SeatController extends Controller
     {
         $this->authorizeRoom($room);
         $data = $request->validate([
-            'rows'               => ['required', 'array', 'min:1'],
-            'rows.*.row_label'   => ['required', 'string', 'max:5'],
-            'rows.*.from'        => ['required', 'integer', 'min:1'],
-            'rows.*.to'          => ['required', 'integer', 'min:1'],
+            'rows'               => ['required', 'array', 'min:1', 'max:52'],
+            'rows.*.row_label'   => ['required', 'string', 'regex:/\A[A-Z]{1,2}\z/'],
+            'rows.*.from'        => ['required', 'integer', 'between:1,260'],
+            'rows.*.to'          => ['required', 'integer', 'between:1,260'],
             'rows.*.seat_type'   => ['nullable', Rule::in(['normal', 'vip', 'sweetbox'])],
-            'rows.*.extra_price' => ['nullable', 'numeric', 'min:0'],
+            'rows.*.extra_price' => ['nullable', 'numeric', 'between:0,999999.99', 'regex:/\A[0-9]+(?:\.[0-9]{1,2})?\z/'],
         ]);
+        $requestedCount = 0;
+        foreach ($data['rows'] as $index => $row) {
+            if ($row['to'] < $row['from']) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    "rows.$index.to" => 'Ghế kết thúc phải lớn hơn hoặc bằng ghế bắt đầu.',
+                ]);
+            }
+            $requestedCount += $row['to'] - $row['from'] + 1;
+        }
+        if ($requestedCount > 260) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'rows' => 'Mỗi lần chỉ được tạo tối đa 260 vị trí ghế.',
+            ]);
+        }
 
         DB::transaction(function () use ($data, $room) {
+            Room::whereKey($room->id)->lockForUpdate()->firstOrFail();
             foreach ($data['rows'] as $rowCfg) {
                 $type = $rowCfg['seat_type'] ?? 'normal';
                 $fee  = $rowCfg['extra_price'] ?? 0;
@@ -373,6 +388,11 @@ class SeatController extends Controller
                         ]
                     );
                 }
+            }
+            if ($room->seats()->count() > 260) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'rows' => 'Phòng chiếu chỉ được có tối đa 260 ghế.',
+                ]);
             }
         });
 
@@ -760,11 +780,11 @@ class SeatController extends Controller
         $rules = [
             'room_id'     => ['required', Rule::exists('rooms', 'id')
                 ->when($assignedCinemaId, fn ($rule) => $rule->where('cinema_id', $assignedCinemaId))],
-            'seat_row'    => ['required', 'string', 'max:2'],
+            'seat_row'    => ['required', 'string', 'regex:/\A[A-Z]{1,2}\z/'],
             'seat_number' => [
                 'required',
                 'integer',
-                'min:1',
+                'between:1,260',
                 Rule::unique('seats')->where(function ($q) use ($request) {
                     return $q->where('room_id', $request->room_id)
                         ->where('seat_row', $request->seat_row)
@@ -772,7 +792,7 @@ class SeatController extends Controller
                 })->ignore($ignoreId),
             ],
             'seat_type'   => ['required', Rule::in(['normal', 'vip', 'sweetbox'])],
-            'extra_price' => ['required', 'numeric', 'min:0'],
+            'extra_price' => ['required', 'numeric', 'between:0,999999.99', 'regex:/\A[0-9]+(?:\.[0-9]{1,2})?\z/'],
             'status'      => ['required', 'in:0,1'],
         ];
 

@@ -72,7 +72,7 @@
         <div class="grid md:grid-cols-2 gap-4">
             <div>
                 <label class="block text-sm text-slate-300 mb-1">Giá vé cơ bản</label>
-                <input type="number" name="base_price" value="{{ old('base_price', $showtime->base_price) }}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+                <input type="number" name="base_price" min="0" max="99999999.99" step="0.01" value="{{ old('base_price', $showtime->base_price) }}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
                 @error('base_price') <p class="text-red-400 text-sm mt-1">{{ $message }}</p> @enderror
             </div>
             <div>

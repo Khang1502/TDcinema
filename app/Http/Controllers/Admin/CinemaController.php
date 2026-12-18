@@ -99,6 +99,11 @@ class CinemaController extends Controller
     {
         $this->authorizeCinema($cinema);
         $data = $this->validatedData($request, $cinema->id);
+        if ($cinema->status === 'active' && $data['status'] !== 'active'
+            && $cinema->rooms()->whereHas('showtimes', fn ($query) => $query
+                ->where('status', 'active')->where('start_time', '>', now()))->exists()) {
+            throw ValidationException::withMessages(['status' => 'Rạp còn suất chiếu tương lai. Hãy xử lý các suất này trước khi ngừng hoạt động.']);
+        }
         $oldPath = $cinema->image_path;
         $newPath = $request->hasFile('image') ? $this->uploadedImage($request) : null;
         $path = $newPath ?? ($request->boolean('remove_image') ? null : $oldPath);
@@ -116,6 +121,10 @@ class CinemaController extends Controller
     public function destroy(Cinema $cinema)
     {
         $this->authorizeCinema($cinema);
+        if ($cinema->rooms()->whereHas('showtimes', fn ($query) => $query
+            ->where('status', 'active')->where('start_time', '>', now()))->exists()) {
+            throw ValidationException::withMessages(['status' => 'Rạp còn suất chiếu tương lai. Hãy xử lý các suất này trước khi xóa.']);
+        }
         $hasShowtimes = $cinema->rooms()->whereHas('showtimes')->exists()
             || Order::where('cinema_id', $cinema->id)->exists()
             || CashierShift::where('cinema_id', $cinema->id)->exists()
@@ -142,7 +151,7 @@ class CinemaController extends Controller
     private function validatedData(Request $request, $cinemaId = null): array
     {
         $data = $request->validate([
-            'name'    => ['required', 'string', 'max:255', 'unique:cinemas,name' . ($cinemaId ? ',' . $cinemaId : '')],
+            'name'    => ['required', 'string', 'max:255', new \App\Rules\StartsWithLetterOrNumber(), 'unique:cinemas,name' . ($cinemaId ? ',' . $cinemaId : '')],
             'address' => ['nullable', 'string', 'max:255'],
             'city'    => ['nullable', 'string', 'max:255'],
             'region'  => ['nullable', Rule::in(array_keys(CinemaRegions::LABELS))],
@@ -190,7 +199,8 @@ class CinemaController extends Controller
     {
         $this->authorizeCinema($cinema);
         $data = $request->validate([
-            'name'        => ['required', 'string', 'max:255'],
+            'name'        => ['required', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber(),
+                Rule::unique('rooms', 'name')->where('cinema_id', $cinema->id)],
             'type'        => ['required', 'in:2D,3D,IMAX,VIP'],
             'total_seats' => ['nullable', 'integer', 'min:0', 'max:260'],
             'status'      => ['nullable', 'in:active,inactive,maintenance'],
@@ -208,6 +218,9 @@ class CinemaController extends Controller
         $this->authorizeCinema($cinema);
         if ($room->cinema_id !== $cinema->id) {
             abort(404);
+        }
+        if ($room->showtimes()->where('status', 'active')->where('start_time', '>', now())->exists()) {
+            throw ValidationException::withMessages(['status' => 'Phòng còn suất chiếu tương lai. Hãy xử lý các suất này trước khi xóa.']);
         }
         if ($room->showtimes()->exists()) {
             $room->update(['status' => 'inactive']);
@@ -229,11 +242,16 @@ class CinemaController extends Controller
         }
 
         $data = $request->validate([
-            'name'        => ['required', 'string', 'max:255'],
+            'name'        => ['required', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber(),
+                Rule::unique('rooms', 'name')->where('cinema_id', $cinema->id)->ignore($room->id)],
             'type'        => ['required', 'in:2D,3D,IMAX,VIP'],
             'total_seats' => ['nullable', 'integer', 'min:0', 'max:260'],
             'status'      => ['nullable', 'in:active,inactive,maintenance'],
         ]);
+        if ($room->status === 'active' && ($data['status'] ?? 'active') !== 'active'
+            && $room->showtimes()->where('status', 'active')->where('start_time', '>', now())->exists()) {
+            throw ValidationException::withMessages(['status' => 'Phòng còn suất chiếu tương lai. Hãy xử lý các suất này trước khi ngừng hoạt động.']);
+        }
         if (empty($data['status'])) {
             $data['status'] = 'active';
         }

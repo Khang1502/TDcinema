@@ -5,20 +5,14 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Cinema;
 use App\Models\Movie;
-use App\Models\Payment;
-use App\Models\RefundRequest;
 use App\Models\Room;
 use App\Models\Showtime;
 use App\Models\Ticket;
 use App\Support\AssignedCinema;
-use Illuminate\Support\Str;
 use Carbon\Carbon;
-use Box\Spout\Writer\Common\Creator\WriterEntityFactory;
-use Box\Spout\Writer\Common\Creator\Style\StyleBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Http\Request;
-use Box\Spout\Common\Entity\Style\Color;
 
 class DashboardController extends Controller
 {
@@ -247,9 +241,7 @@ class DashboardController extends Controller
         return $points;
     }
 
-    /**
-     * Export a monthly dashboard workbook, keeping disputed legacy receipts separate.
-     */
+    /** Download the full revenue workbook for the selected month. */
     public function export(Request $request, \App\Services\RevenueReportService $reports)
     {
         $data = $request->validate([
@@ -260,168 +252,13 @@ class DashboardController extends Controller
         $assignedCinemaId = AssignedCinema::id($request->user());
         abort_if($assignedCinemaId && isset($data['cinema_id']) && (int) $data['cinema_id'] !== $assignedCinemaId, 403,
             'Không được xuất báo cáo của rạp khác.');
-        $today = Carbon::today();
-        $month = (int) ($data['month'] ?? $today->month);
-        $year = (int) ($data['year'] ?? $today->year);
-        $cinemaId = $assignedCinemaId ?? ($data['cinema_id'] ?? null);
+        $month = (int) ($data['month'] ?? now()->month);
+        $year = (int) ($data['year'] ?? now()->year);
+        $from = Carbon::createFromDate($year, $month, 1);
+        $reportRequest = clone $request;
+        $reportRequest->replace(['from' => $from->toDateString(), 'to' => $from->copy()->endOfMonth()->toDateString(),
+            'cinema_id' => $assignedCinemaId ?? ($data['cinema_id'] ?? null)]);
 
-        $from = Carbon::createFromDate($year, $month, 1)->startOfDay();
-        $to = $from->copy()->endOfMonth();
-
-        $revenueQuery = Payment::where('status', 'paid')
-            ->whereBetween(DB::raw('COALESCE(payments.paid_at, payments.created_at)'), [$from, $to])
-            ->when($cinemaId, function ($q) use ($cinemaId) {
-                $q->where(function ($scope) use ($cinemaId) {
-                    $scope->whereHas('order', fn ($order) => $order->where('cinema_id', $cinemaId))
-                        ->orWhere(fn ($legacy) => $legacy->whereNull('order_id')
-                            ->where(function ($origin) use ($cinemaId) {
-                                $origin->whereHas('ticket.showtime.room', fn ($room) => $room->where('cinema_id', $cinemaId))
-                                    ->orWhere(fn ($foodPayment) => $foodPayment->whereNull('ticket_id')
-                                        ->whereHas('foodOrder', fn ($food) => $food
-                                            ->whereHas('ticket.showtime.room', fn ($room) => $room->where('cinema_id', $cinemaId))
-                                            ->orWhere(fn ($standalone) => $standalone->whereNull('ticket_id')
-                                                ->whereHas('seller', fn ($seller) => $seller->where('cinema_id', $cinemaId)))));
-                            }));
-                });
-            });
-
-        $ticketQuery = Ticket::whereBetween('created_at', [$from, $to])
-            ->when($cinemaId, fn ($query) => $query->whereHas('showtime.room',
-                fn ($room) => $room->where('cinema_id', $cinemaId)));
-
-        $refundTotal = 0;
-        if (Schema::hasTable('refund_requests') && Schema::hasColumn('refund_requests', 'settled_at')) {
-            $refundTotal = RefundRequest::settled()->whereHas('payment', fn ($payment) => $payment->where('status', 'paid'))
-                ->whereBetween('settled_at', [$from, $to])
-                ->when($cinemaId, fn ($query) => $query->where('cinema_id', $cinemaId))
-                ->sum('amount');
-        }
-        $revenueTotal = (clone $revenueQuery)->sum('amount') - $refundTotal;
-        $unallocated = $reports->unallocatedSharedPayments([
-            'from' => $from->toDateString(), 'to' => $to->toDateString(),
-            'movie_id' => null, 'cinema_id' => $cinemaId,
-        ])->selectRaw("COALESCE(SUM(CASE WHEN payments.status = 'paid' THEN payments.amount ELSE 0 END),0) as revenue")->first();
-        $unallocatedRevenue = (float) $unallocated->revenue;
-        $bookingsTotal = (clone $ticketQuery)->count();
-        $paidBookings = (clone $ticketQuery)
-            ->whereIn('status', ['confirmed', 'used', 'no_show'])
-            ->wherePaidCapture()
-            ->when($cinemaId, fn ($q) => $q->whereHas('showtime.room.cinema', fn ($qq) => $qq->where('id', $cinemaId)))
-            ->count();
-
-        $activeWindow = $today->copy()->subDays(30);
-        $activeUsers = Ticket::where('created_at', '>=', $activeWindow)
-            ->when($cinemaId, fn ($q) => $q->whereHas('showtime.room.cinema', fn ($qq) => $qq->where('id', $cinemaId)))
-            ->wherePaidCapture()
-            ->distinct('user_id')
-            ->count('user_id');
-
-        // Xuất XLSX bằng Spout (ghi ra file tạm rồi download)
-        $tmpPath = storage_path('app/dashboard-report-'.Str::uuid().'.xlsx');
-        $writer = WriterEntityFactory::createXLSXWriter();
-        $writer->openToFile($tmpPath);
-
-        $headerStyle = (new StyleBuilder())
-            ->setFontBold()
-            ->setFontSize(12)
-            ->setBackgroundColor(Color::rgb(226, 232, 240)) // #e2e8f0
-            ->build();
-
-        $titleStyle = (new StyleBuilder())
-            ->setFontBold()
-            ->setFontSize(14)
-            ->setBackgroundColor(Color::WHITE)
-            ->build();
-
-        $sectionStyle = (new StyleBuilder())
-            ->setFontBold()
-            ->setBackgroundColor(Color::rgb(248, 250, 252)) // #f8fafc
-            ->build();
-
-        $textStyle = (new StyleBuilder())
-            ->setBackgroundColor(Color::WHITE)
-            ->build();
-        $numberStyle = (new StyleBuilder())
-            ->setFormat('#,##0')
-            ->setBackgroundColor(Color::WHITE)
-            ->build();
-        $currencyStyle = (new StyleBuilder())
-            ->setFormat('#,##0')
-            ->setBackgroundColor(Color::WHITE)
-            ->build();
-
-        $rangeLabel = sprintf('Tháng %02d/%d', $month, $year);
-        $cinemaLabel = $cinemaId
-            ? optional(Cinema::find($cinemaId))->name ?? 'Rạp không xác định'
-            : 'Tất cả rạp';
-
-        // Tiêu đề + thông tin bộ lọc
-        $writer->addRow(WriterEntityFactory::createRowFromArray(['BÁO CÁO DOANH THU & ĐẶT VÉ'], $titleStyle));
-        $writer->addRow(WriterEntityFactory::createRowFromArray(['Kỳ báo cáo', $rangeLabel], $sectionStyle));
-        $writer->addRow(WriterEntityFactory::createRowFromArray(['Rạp', $cinemaLabel], $sectionStyle));
-        $writer->addRow(WriterEntityFactory::createRowFromArray([''], $textStyle));
-
-        // Header
-        $writer->addRow(WriterEntityFactory::createRowFromArray(['Chỉ số', 'Giá trị'], $headerStyle));
-
-        // Dữ liệu chính
-        $rows = [
-            ['Doanh thu đã phân loại (VND)', $revenueTotal - $unallocatedRevenue],
-            ['Khoản thu chờ đối soát (VND)', $unallocatedRevenue],
-            ['Tổng thực thu sau hoàn (VND)', $revenueTotal],
-            ['Số vé tạo trong kỳ', $bookingsTotal],
-            ['Số vé đã thanh toán (confirmed/used, có payment paid)', $paidBookings],
-            ['Người dùng hoạt động 30 ngày (có vé paid)', $activeUsers],
-        ];
-
-        foreach ($rows as $row) {
-            $cells = [
-                WriterEntityFactory::createCell($row[0], $textStyle),
-                WriterEntityFactory::createCell((float) $row[1], is_numeric($row[1]) ? $numberStyle : $textStyle),
-            ];
-            $writer->addRow(WriterEntityFactory::createRow($cells));
-        }
-
-        // Phân bố phương thức thanh toán
-        $paymentBreakdown = (clone $revenueQuery)
-            ->selectRaw('method, COUNT(*) as cnt, SUM(amount) as total')
-            ->groupBy('method')
-            ->get()->keyBy('method');
-        if (Schema::hasTable('refund_requests') && Schema::hasColumn('refund_requests', 'settled_at')) {
-            $refundsByMethod = DB::table('refund_requests')
-                ->join('payments as original', 'original.id', '=', 'refund_requests.payment_id')
-                ->where('refund_requests.status', 'succeeded')->where('original.status', 'paid')
-                ->whereNotNull('refund_requests.settled_at')->whereNotNull('refund_requests.settled_by')
-                ->whereNotNull('refund_requests.settlement_reference')
-                ->where('refund_requests.settlement_reference', '<>', '')
-                ->whereBetween('refund_requests.settled_at', [$from, $to])
-                ->when($cinemaId, fn ($query) => $query->where('refund_requests.cinema_id', $cinemaId))
-                ->selectRaw('original.method as method, SUM(refund_requests.amount) as total')
-                ->groupBy('original.method')->get();
-            foreach ($refundsByMethod as $refund) {
-                if (! isset($paymentBreakdown[$refund->method])) {
-                    $paymentBreakdown[$refund->method] = (object) ['method' => $refund->method,
-                        'cnt' => 0, 'total' => 0];
-                }
-                $paymentBreakdown[$refund->method]->total -= (float) $refund->total;
-            }
-        }
-
-        if ($paymentBreakdown->count()) {
-            $writer->addRow(WriterEntityFactory::createRowFromArray([''], $textStyle));
-            $writer->addRow(WriterEntityFactory::createRowFromArray(['Phân bố phương thức thanh toán'], $sectionStyle));
-            $writer->addRow(WriterEntityFactory::createRowFromArray(['Phương thức', 'Số giao dịch', 'Tổng tiền (VND)'], $headerStyle));
-            foreach ($paymentBreakdown as $row) {
-                $writer->addRow(WriterEntityFactory::createRow([
-                    WriterEntityFactory::createCell($row->method ?? 'N/A', $textStyle),
-                    WriterEntityFactory::createCell((int) $row->cnt, $numberStyle),
-                    WriterEntityFactory::createCell((float) $row->total, $currencyStyle),
-                ]));
-            }
-        }
-
-        $writer->close();
-
-        return response()->download($tmpPath, 'dashboard_report.xlsx')->deleteFileAfterSend(true);
+        return app(RevenueReportController::class)->export($reportRequest, $reports);
     }
 }

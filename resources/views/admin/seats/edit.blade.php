@@ -19,12 +19,12 @@
             <div class="grid grid-cols-2 gap-4">
                 <div>
                     <label class="block text-sm text-slate-300 mb-1">Hàng</label>
-                    <input type="text" name="seat_row" value="{{ old('seat_row', $seat->seat_row) }}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+                    <input type="text" name="seat_row" maxlength="2" pattern="[A-Z]{1,2}" value="{{ old('seat_row', $seat->seat_row) }}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
                     @error('seat_row') <p class="text-red-400 text-sm mt-1">{{ $message }}</p> @enderror
                 </div>
                 <div>
                     <label class="block text-sm text-slate-300 mb-1">Số</label>
-                    <input type="number" name="seat_number" value="{{ old('seat_number', $seat->seat_number) }}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+                    <input type="number" name="seat_number" min="1" max="260" step="1" value="{{ old('seat_number', $seat->seat_number) }}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
                     @error('seat_number') <p class="text-red-400 text-sm mt-1">{{ $message }}</p> @enderror
                 </div>
             </div>
@@ -42,7 +42,7 @@
             </div>
             <div>
                 <label class="block text-sm text-slate-300 mb-1">Phụ thu (đ)</label>
-                <input type="number" name="extra_price" value="{{ old('extra_price', $seat->extra_price) }}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+                    <input type="number" name="extra_price" min="0" max="999999.99" step="0.01" value="{{ old('extra_price', $seat->extra_price) }}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
                 @error('extra_price') <p class="text-red-400 text-sm mt-1">{{ $message }}</p> @enderror
             </div>
             <div>

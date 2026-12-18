@@ -64,7 +64,7 @@ class CinemaCornerController extends Controller
         $data = $request->validate([
             'category' => ['required', Rule::in(array_keys(CinemaCornerItem::CATEGORIES))],
             'movie_id' => [Rule::requiredIf($request->input('image_source') === 'movie'), 'nullable', 'integer', 'exists:movies,id'],
-            'title' => ['required_without:movie_id', 'nullable', 'string', 'max:191'],
+            'title' => ['required_without:movie_id', 'nullable', 'string', 'max:191', new \App\Rules\StartsWithLetterOrNumber()],
             'excerpt' => ['nullable', 'string', 'max:2000'],
             'content' => ['required_without:movie_id', 'nullable', 'string', 'max:15000'],
             'trailer_url' => ['nullable', 'string', 'max:2048', self::LINK_RULE],
@@ -114,7 +114,7 @@ class CinemaCornerController extends Controller
     public function settings(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'title' => ['required', 'string', 'max:120'], 'eyebrow' => ['nullable', 'string', 'max:120'],
+            'title' => ['required', 'string', 'max:120', new \App\Rules\StartsWithLetterOrNumber()], 'eyebrow' => ['nullable', 'string', 'max:120', new \App\Rules\StartsWithLetterOrNumber()],
             'description' => ['nullable', 'string', 'max:300'], 'featured_label' => ['required', 'string', 'max:60'],
             'link_label' => ['nullable', 'string', 'max:60'], 'link_url' => ['nullable', 'string', 'max:2048', self::LINK_RULE],
             'list_limit' => ['required', 'integer', 'min:1', 'max:6'], 'is_active' => ['required', 'boolean'],

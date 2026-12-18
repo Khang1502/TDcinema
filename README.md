@@ -37,6 +37,14 @@ php artisan serve --host=127.0.0.1 --port=8765
 
 Mở `http://127.0.0.1:8765/`. Nếu cổng 8765 đang được dùng, chọn cổng khác và cập nhật `APP_URL`. Để phát triển giao diện, chạy `npm.cmd run dev` trong một terminal khác.
 
+Để vé chưa check-in tự hết hiệu lực sau khi suất chiếu kết thúc, cần chạy bộ lập lịch trong một terminal riêng khi dùng `php artisan serve`:
+
+```powershell
+php artisan schedule:work
+```
+
+Có thể dùng `composer run dev` để khởi động server, queue, Vite và bộ lập lịch cùng lúc. Trên máy chủ, cấu hình cron gọi `php artisan schedule:run` mỗi phút. Lịch sử vé và trang thông báo cũng kiểm tra vé quá hạn khi khách mở trang.
+
 ## Kiểm tra
 
 ```powershell
@@ -45,6 +53,10 @@ npm.cmd run build
 ```
 
 Bộ test dùng cấu hình riêng trong `phpunit.xml`; kết quả test không thay thế việc kiểm tra migration và thanh toán trên database/môi trường vận hành. Seeder có thể thay đổi dữ liệu mẫu, vì vậy cần xem nội dung seeder trước khi chạy trên database đang sử dụng.
+
+Quản trị viên có thể mở **Đối soát dữ liệu** trên menu admin để xem các hóa đơn lệch tiền và tham chiếu lịch sử bị thiếu. Trang chỉ đọc, không tự sửa số liệu. Khi đối chiếu bằng dòng lệnh, dùng `php artisan cinema:reconcile` và `php artisan membership:audit-points`.
+
+Trong **Thành viên & quyền lợi → Nội dung & tích điểm**, quản trị viên đặt giá trị của 1 Star và bật hoặc tạm dừng đổi điểm. Khách chọn số Stars muốn dùng ở bước thanh toán vé mô phỏng; số điểm và mức giảm được ghi vào hóa đơn. Khi hoàn tiền được duyệt, hệ thống trả lại phần Stars tương ứng. Giá trị quy đổi mới chỉ áp dụng cho đơn tạo sau khi lưu cấu hình.
 
 ## Tài liệu
 

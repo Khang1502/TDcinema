@@ -12,7 +12,7 @@ class FooterSetting extends Model
         'company_name' => 'CÔNG TY CỔ PHẦN PHIM ĐẠI TRƯỜNG',
         'description' => 'Trải nghiệm điện ảnh, kết nối những câu chuyện.',
         'address' => '180 Cao Lỗ, phường Chánh Hưng, TP. Hồ Chí Minh',
-        'phone' => '1900 1234', 'email' => 'support@tdcinema.com',
+        'phone' => '19001234', 'email' => 'support@tdcinema.com',
         'support_title' => 'Hỗ trợ', 'editorial_title' => 'Góc điện ảnh', 'contact_title' => 'Liên hệ với chúng tôi',
         'copyright' => 'TD Cinema. All Rights Reserved. Designed for demonstration purposes.',
         'support_links' => [

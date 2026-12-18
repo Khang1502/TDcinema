@@ -34,6 +34,7 @@ use App\Services\InventoryService;
 use App\Services\InventoryAvailabilityService;
 use App\Services\PaymentAllocationService;
 use App\Support\AssignedCinema;
+use App\Support\CounterSaleShift;
 use App\Support\MoneyAmount;
 use App\Support\OrderPublicCode;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
@@ -195,15 +196,16 @@ class TicketController extends Controller
     public function create(Request $request, TicketPricingService $pricing)
     {
         $assignedCinemaId = AssignedCinema::id($request->user());
+        $activeShift = CounterSaleShift::active($request);
         $selectedShowtimeId = old('showtime_id', $request->query('showtime_id'));
         $selectedSeatId     = old('seat_id', $request->query('seat_id'));
 
-        $movieIds = $this->availableCounterShowtimes()->distinct()->pluck('showtimes.movie_id');
+        $movieIds = $this->availableCounterShowtimes($request)->distinct()->pluck('showtimes.movie_id');
         $movies = Movie::where('status', 'now_showing')->whereIn('id', $movieIds)
             ->orderBy('title')->get(['id', 'title']);
 
         $selectedShowtime = $selectedShowtimeId
-            ? $this->availableCounterShowtimes()->with(['movie', 'room.cinema'])->find($selectedShowtimeId)
+            ? $this->availableCounterShowtimes($request)->with(['movie', 'room.cinema'])->find($selectedShowtimeId)
             : null;
         $bookedSeatIds    = collect();
         $seats            = collect();
@@ -225,10 +227,6 @@ class TicketController extends Controller
         $selectedCustomer = old('user_id')
             ? User::whereKey(old('user_id'))->where('role', 'customer')->where('status', 'active')->where('is_active', true)->first(['id', 'name', 'email', 'phone'])
             : null;
-        $activeShift = CashierShift::with('cinema')->where('cashier_id', $request->user()->id)
-            ->where('active_claim', 1)
-            ->when($assignedCinemaId, fn ($query) => $query->where('cinema_id', $assignedCinemaId))
-            ->first();
         $hasShiftAtPreviousCinema = $assignedCinemaId !== null && ! $activeShift
             && CashierShift::where('cashier_id', $request->user()->id)->where('active_claim', 1)->exists();
         $products = FoodItem::where('is_hidden', false)->orderBy('name')->get();
@@ -248,17 +246,18 @@ class TicketController extends Controller
             'bookedSeatIds' => $bookedSeatIds,
             'saleToken' => old('sale_token', (string) Str::uuid()),
             'activeShift' => $activeShift,
+            'operatingShiftId' => $request->filled('shift_id') ? $activeShift?->id : null,
             'hasShiftAtPreviousCinema' => $hasShiftAtPreviousCinema,
             'cashMethod' => PaymentMethod::where('code', 'cash')->where('is_enabled', true)->first(),
             'transferMethod' => PaymentMethod::where('code', 'bank_transfer')->first(),
         ]);
     }
 
-    private function availableCounterShowtimes()
+    private function availableCounterShowtimes(Request $request)
     {
-        $user = auth()->user();
+        $user = $request->user();
         $cinemaId = AssignedCinema::id($user);
-        $shiftCinemaId = CashierShift::where('cashier_id', $user->id)->where('active_claim', 1)->value('cinema_id');
+        $shiftCinemaId = CounterSaleShift::active($request)?->cinema_id;
         return Showtime::query()
             ->where('showtimes.start_time', '>', now())
             ->where('showtimes.start_time', '<=', $this->counterSaleEndTime())
@@ -283,7 +282,7 @@ class TicketController extends Controller
             'room_id' => ['required_if:stage,dates,showtimes', 'nullable', 'integer', 'exists:rooms,id'],
             'date' => ['required_if:stage,showtimes', 'nullable', 'date_format:Y-m-d'],
         ]);
-        $query = $this->availableCounterShowtimes()->where('showtimes.movie_id', $data['movie_id']);
+        $query = $this->availableCounterShowtimes($request)->where('showtimes.movie_id', $data['movie_id']);
 
         $options = match ($data['stage']) {
             'cinemas' => $query->join('rooms', 'rooms.id', '=', 'showtimes.room_id')
@@ -353,7 +352,7 @@ class TicketController extends Controller
             ->where('status', 'active')->where('is_active', true)->firstOrFail();
         $level = $membership->levelFor($customer->tierScore());
         $showtime = isset($data['showtime_id'])
-            ? $this->availableCounterShowtimes()->with('room')->findOrFail($data['showtime_id'])
+            ? $this->availableCounterShowtimes($request)->with('room')->findOrFail($data['showtime_id'])
             : null;
         $seatPrices = $showtime
             ? Seat::where('room_id', $showtime->room_id)->where('status', 1)->get()
@@ -454,8 +453,10 @@ class TicketController extends Controller
                 || $showtime->room?->status !== 'active' || $showtime->room?->cinema?->status !== 'active') {
                 throw ValidationException::withMessages(['showtime_id' => 'Suất chiếu không còn khả dụng.']);
             }
-            $shift = CashierShift::where('cashier_id', $request->user()->id)
-                ->where('cinema_id', $showtime->room->cinema_id)->where('active_claim', 1)->lockForUpdate()->first();
+            $shift = CounterSaleShift::active($request, lock: true);
+            if ($shift && (int) $shift->cinema_id !== (int) $showtime->room->cinema_id) {
+                throw ValidationException::withMessages(['shift' => 'Suất chiếu không thuộc rạp của ca đang chọn.']);
+            }
             if (! $shift) throw ValidationException::withMessages(['shift' => 'Mở ca thu ngân tại rạp này trước khi bán vé.']);
             $seats = Seat::whereIn('id', $seatIds)->where('room_id', $showtime->room_id)->where('status', 1)->orderBy('id')->get();
             if ($seats->count() !== $seatIds->count()) throw ValidationException::withMessages(['seat_ids' => 'Có ghế không khả dụng hoặc khác phòng.']);
@@ -595,6 +596,7 @@ class TicketController extends Controller
             'invoice.promotion',
             'refundRequests.requester',
             'refundRequests.approver',
+            'refundRequests.rejecter',
             'refundRequests.settler',
             'refundRequests.payment',
             'foodOrders.items.foodItem',
@@ -604,7 +606,7 @@ class TicketController extends Controller
 
         // Bảo đảm vé luôn có QR code (chuỗi) đồng bộ với FE
         $this->generateQrForTicket($ticket);
-        $bookingTickets = Ticket::with(['seat', 'payment', 'paidPayment', 'checkin.actor'])
+        $bookingTickets = Ticket::with(['seat', 'payment', 'paidPayment', 'checkin.actor', 'refundRequests'])
             ->where('showtime_id', $ticket->showtime_id)
             ->when($ticket->order_id,
                 fn ($query) => $query->where('order_id', $ticket->order_id)
@@ -616,8 +618,13 @@ class TicketController extends Controller
             ->orderBy('id')
             ->when(Schema::hasTable('payment_allocations'), fn ($query) => $query->with('paymentAllocations.payment'))
             ->get();
-        $bookingFoodOrders = FoodOrder::with(['order', 'items.foodItem', 'payment', 'ticket.payment'])
-            ->whereIn('ticket_id', $bookingTickets->pluck('id'))
+        $bookingFoodOrders = FoodOrder::with(['order', 'items.foodItem', 'payment', 'paidPayment',
+            'ticket.payment', 'refundRequests', 'fulfillments'])
+            ->when($ticket->order_id,
+                fn ($query) => $query->where('order_id', $ticket->order_id)
+                    ->where(fn ($food) => $food->whereIn('ticket_id', $bookingTickets->pluck('id'))
+                        ->orWhereNull('ticket_id')),
+                fn ($query) => $query->whereIn('ticket_id', $bookingTickets->pluck('id')))
             ->orderBy('id')
             ->get();
         $bookingInvoice = Invoice::with('promotion')
@@ -641,6 +648,9 @@ class TicketController extends Controller
             'bookingFoodOrders' => $bookingFoodOrders,
             'bookingInvoice' => $bookingInvoice,
             'refundSettlementAvailable' => Schema::hasColumn('refund_requests', 'settled_at'),
+            'cashPayoutShiftOpen' => $request->user()->role === 'staff'
+                && CashierShift::where('cashier_id', $request->user()->id)
+                    ->where('cinema_id', $request->user()->cinema_id)->where('active_claim', 1)->exists(),
         ]);
     }
 
@@ -724,21 +734,73 @@ class TicketController extends Controller
         AssignedCinema::ticket($request->user(), $ticket);
         $expiry->expireOverdue($ticket->id);
         $ticket->refresh();
-        $data = $request->validate(['status' => 'required|in:cancelled']);
+        $request->validate(['status' => ['required', 'in:cancelled']]);
+        if (! in_array($ticket->status, ['pending', 'confirmed'], true)) {
+            throw ValidationException::withMessages(['status' => 'Vé không còn ở trạng thái có thể hủy.']);
+        }
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+        $message = DB::transaction(fn () => $this->requestCancellation(
+            $ticket, $request->user(), $data['reason'], $allocations), 3);
 
-        if ($ticket->status === 'no_show') {
-            return back()->withErrors(['status' => 'Vé đã kết thúc mà khách không check-in. Không thể hủy hoặc check-in lại.']);
-        }
-        if ($ticket->status === 'used') {
-            return back()->withErrors(['status' => 'Vé đã check-in, không thể đổi trạng thái.']);
-        }
-        if ($ticket->status === 'cancelled') {
-            return back()->withErrors(['status' => $ticket->cancellation_reason === Ticket::EXPIRED_REASON
-                ? 'Vé đã quá hạn và được chuyển vào mục đã hủy.' : 'Vé đã hủy, không thể đổi trạng thái.']);
+        return back()->with('success', $message);
+    }
+
+    public function cancelBooking(Request $request, Ticket $ticket, PaymentAllocationService $allocations,
+        FoodRefundController $foodRefunds)
+    {
+        AssignedCinema::ticket($request->user(), $ticket);
+        $data = $request->validate([
+            'ticket_ids' => ['required_without:food_order_ids', 'array', 'min:1'],
+            'ticket_ids.*' => ['integer', 'distinct'],
+            'food_order_ids' => ['required_without:ticket_ids', 'array', 'min:1'],
+            'food_order_ids.*' => ['integer', 'distinct'],
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+        $ticketIds = collect($data['ticket_ids'] ?? [])->map(fn ($id) => (int) $id)->sort()->values();
+        $foodIds = collect($data['food_order_ids'] ?? [])->map(fn ($id) => (int) $id)->sort()->values();
+        if ($foodIds->isNotEmpty() && ! $request->user()->hasAdminPermission('food-sales.manage')) abort(403);
+
+        $bookingTicketIds = Ticket::query()->where('showtime_id', $ticket->showtime_id)
+            ->when($ticket->order_id,
+                fn ($query) => $query->where('order_id', $ticket->order_id)->where('user_id', $ticket->user_id),
+                fn ($query) => $query->whereNull('order_id')->where('qr_code', $ticket->qr_code)
+                    ->when($ticket->user_id,
+                        fn ($tickets) => $tickets->where('user_id', $ticket->user_id),
+                        fn ($tickets) => $tickets->whereKey($ticket->id)))
+            ->pluck('id');
+        if ($ticketIds->diff($bookingTicketIds)->isNotEmpty()) {
+            throw ValidationException::withMessages(['ticket_ids' => 'Vé được chọn không thuộc lượt đặt này.']);
         }
 
-        $data += $request->validate(['reason' => ['required', 'string', 'min:5', 'max:500']]);
-        return DB::transaction(function () use ($ticket, $request, $data, $allocations) {
+        $bookingFoodIds = FoodOrder::query()
+            ->when($ticket->order_id,
+                fn ($query) => $query->where('order_id', $ticket->order_id)
+                    ->where(fn ($food) => $food->whereIn('ticket_id', $bookingTicketIds)->orWhereNull('ticket_id')),
+                fn ($query) => $query->whereIn('ticket_id', $bookingTicketIds))
+            ->pluck('id');
+        if ($foodIds->diff($bookingFoodIds)->isNotEmpty()) {
+            throw ValidationException::withMessages(['food_order_ids' => 'Đơn bắp nước được chọn không thuộc lượt đặt này.']);
+        }
+
+        DB::transaction(function () use ($request, $ticketIds, $foodIds, $data, $allocations, $foodRefunds) {
+            foreach ($ticketIds as $id) {
+                $this->requestCancellation(Ticket::findOrFail($id), $request->user(), $data['reason'], $allocations);
+            }
+            foreach ($foodIds as $id) {
+                $foodRefunds->requestForOrder(FoodOrder::findOrFail($id), $request->user(), $data['reason']);
+            }
+        }, 3);
+
+        return back()->with('success', 'Đã gửi yêu cầu hủy/hoàn cho '
+            .$ticketIds->count().' vé và '.$foodIds->count().' đơn bắp nước.');
+    }
+
+    public function requestCancellation(Ticket $ticket, User $actor, string $reason,
+        PaymentAllocationService $allocations): string
+    {
+            AssignedCinema::ticket($actor, $ticket);
             // Keep the same lock order as refund approval: payment before ticket.
             $hasAllocations = Schema::hasTable('payment_allocations');
             $paidPayments = Payment::where('status', 'paid')
@@ -751,6 +813,9 @@ class TicketController extends Controller
             $locked = Ticket::with('showtime.room')->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
             if (! in_array($locked->status, ['pending', 'confirmed'], true)) {
                 throw ValidationException::withMessages(['status' => 'Vé không còn ở trạng thái có thể hủy.']);
+            }
+            if (RefundRequest::where('ticket_id', $locked->id)->exists()) {
+                throw ValidationException::withMessages(['status' => 'Vé này đã gửi yêu cầu hoàn tiền; không thể gửi thêm lần nữa.']);
             }
             if ($locked->showtime?->start_time <= now()) {
                 throw ValidationException::withMessages(['status' => 'Suất chiếu đã bắt đầu; cần xử lý ngoại lệ riêng.']);
@@ -776,20 +841,17 @@ class TicketController extends Controller
                         throw ValidationException::withMessages(['status' => 'Khoản thu vé/bắp nước chưa phân bổ rõ; cần đối soát trước khi tạo yêu cầu hoàn.']);
                     }
                 }
-                if (RefundRequest::where('ticket_id', $locked->id)->whereIn('status', ['pending', 'approved', 'succeeded'])->exists()) {
-                    throw ValidationException::withMessages(['status' => 'Vé này đã có yêu cầu hoàn tiền.']);
-                }
                 $refundCents = $shareCents ?? MoneyAmount::toCents((string) $payment->amount);
                 if ($refundCents === 0) {
-                    $locked->update(['status' => 'cancelled', 'cancellation_reason' => $data['reason']]);
+                    $locked->update(['status' => 'cancelled', 'cancellation_reason' => $reason]);
 
-                    return back()->with('success', 'Đã hủy vé 0 đ; không phát sinh hoàn tiền.');
+                    return 'Đã hủy vé 0 đ; không phát sinh hoàn tiền.';
                 }
                 RefundRequest::create(['order_id' => $locked->order_id, 'ticket_id' => $locked->id,
                     'payment_id' => $payment->id, 'cinema_id' => $locked->showtime->room->cinema_id,
-                    'requested_by' => $request->user()->id, 'amount' => MoneyAmount::fromCents($refundCents),
-                    'status' => 'pending', 'reason' => $data['reason']]);
-                return back()->with('success', 'Đã gửi yêu cầu hủy và hoàn tiền. Vé vẫn còn hiệu lực cho đến khi được duyệt.');
+                    'requested_by' => $actor->id, 'amount' => MoneyAmount::fromCents($refundCents),
+                    'status' => 'pending', 'reason' => $reason]);
+                return 'Đã gửi yêu cầu hủy và hoàn tiền. Vé vẫn còn hiệu lực cho đến khi được duyệt.';
             }
 
             if ($locked->order_id !== null && Payment::where('order_id', $locked->order_id)
@@ -797,9 +859,8 @@ class TicketController extends Controller
                 throw ValidationException::withMessages(['status' => 'Lượt đặt đã thu tiền nhưng ghế chưa có phân bổ; cần đối soát trước khi hủy.']);
             }
 
-            $locked->update(['status' => 'cancelled', 'cancellation_reason' => $data['reason']]);
-            return back()->with('success', 'Đã hủy vé chưa thanh toán.');
-        }, 3);
+            $locked->update(['status' => 'cancelled', 'cancellation_reason' => $reason]);
+            return 'Đã hủy vé chưa thanh toán.';
     }
 
     /**

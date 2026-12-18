@@ -28,9 +28,7 @@ class BookingController extends Controller
     ) {
     }
 
-    /**
-     * Trang chọn ghế/checkout (placeholder).
-     */
+    /** Show the live seat map and current per-seat prices. */
     public function checkout(Showtime $showtime, TicketPricingService $pricing): View
     {
         abort_unless($showtime->status === 'active' && $showtime->movie?->status === 'now_showing'
@@ -197,10 +195,9 @@ class BookingController extends Controller
             return response()->json(['message' => 'movie_id is required'], 422);
         }
 
-        $today = Carbon::today();
         $showtimes = Showtime::with(['room.cinema'])
             ->where('movie_id', $movieId)
-            ->where('start_time', '>=', $today)
+            ->where('start_time', '>', now())
             ->where(function ($q) {
                 $q->where('status', 1)
                     ->orWhere('status', 'active')
@@ -277,7 +274,7 @@ class BookingController extends Controller
             || $showtimeDate !== $data['date']
             || !$isActive
             || $showtime->movie?->status !== 'now_showing'
-            || Carbon::parse($showtime->start_time)->isBefore(Carbon::today())
+            || Carbon::parse($showtime->start_time)->lessThanOrEqualTo(now())
         ) {
             throw ValidationException::withMessages([
                 'showtime_id' => 'Lựa chọn đặt vé không còn hợp lệ. Vui lòng chọn lại suất chiếu.',

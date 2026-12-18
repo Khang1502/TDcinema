@@ -16,7 +16,7 @@ class CashierShiftAssignmentController extends Controller
 {
     public function store(Request $request): RedirectResponse
     {
-        $assignedCinemaId = $this->authorizeRoster($request->user());
+        $assignedCinemaId = $this->authorizeRoster($request->user(), 'cashier-shifts.open');
         $data = $request->validate([
             'cinema_id' => ['required', 'integer', 'exists:cinemas,id'],
             'shift_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
@@ -26,6 +26,7 @@ class CashierShiftAssignmentController extends Controller
         $cinemaId = (int) $data['cinema_id'];
         abort_if($assignedCinemaId !== null && $assignedCinemaId !== $cinemaId, 403);
         abort_unless(Cinema::whereKey($cinemaId)->where('status', 'active')->exists(), 422);
+        $this->assertFutureEnd($data);
 
         DB::transaction(function () use ($request, $data, $cinemaId) {
             Cinema::whereKey($cinemaId)->lockForUpdate()->firstOrFail();
@@ -41,7 +42,7 @@ class CashierShiftAssignmentController extends Controller
         });
 
         return $this->backToSchedule($data['shift_date'], $cinemaId)
-            ->with('success', 'Đã tạo khung ca cho rạp.');
+            ->with('success', 'Đã mở khung ca cho rạp. Nhân viên có thể tham gia vào ngày làm việc.');
     }
 
     public function update(Request $request, CashierShiftAssignment $assignment): RedirectResponse
@@ -52,6 +53,7 @@ class CashierShiftAssignmentController extends Controller
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i'],
         ]);
+        $this->assertFutureEnd($data);
 
         DB::transaction(function () use ($assignment, $data) {
             Cinema::whereKey($assignment->cinema_id)->lockForUpdate()->firstOrFail();
@@ -81,10 +83,10 @@ class CashierShiftAssignmentController extends Controller
             ->with('success', 'Đã xóa ca chưa sử dụng.');
     }
 
-    private function authorizeRoster(User $actor): ?int
+    private function authorizeRoster(User $actor, string $permission = 'cashier-shifts.manage'): ?int
     {
         abort_unless(in_array($actor->role, ['admin', 'manager'], true)
-            && $actor->hasAdminPermission('cashier-shifts.manage'), 403);
+            && $actor->hasAdminPermission($permission), 403);
 
         return AssignedCinema::id($actor);
     }
@@ -113,6 +115,13 @@ class CashierShiftAssignmentController extends Controller
             ->exists();
         if ($overlap) {
             throw ValidationException::withMessages(['start_time' => 'Rạp đã có khung ca trùng giờ trong ngày này.']);
+        }
+    }
+
+    private function assertFutureEnd(array $data): void
+    {
+        if (\Carbon\Carbon::parse($data['shift_date'].' '.$data['end_time'])->lessThanOrEqualTo(now())) {
+            throw ValidationException::withMessages(['end_time' => 'Khung ca phải kết thúc sau thời điểm hiện tại.']);
         }
     }
 

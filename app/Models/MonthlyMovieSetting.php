@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class MonthlyMovieSetting extends Model
 {
-    public const DEFAULTS = ['min_rating' => 4.0, 'min_reviews' => 0];
+    public const DEFAULTS = ['min_rating' => 4.0, 'min_reviews' => 1];
 
     protected $fillable = ['min_rating', 'min_reviews'];
 

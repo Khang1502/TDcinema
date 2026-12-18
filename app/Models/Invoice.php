@@ -18,6 +18,7 @@ class Invoice extends Model
         'invoice_code',
         'membership_level_name', 'membership_discount', 'promotion_discount_amount', 'promotion_stacked',
         'points_earned', 'tier_points_earned', 'membership_earn_unit',
+        'points_redeemed', 'redemption_discount_amount',
     ];
 
     protected $casts = ['promotion_stacked' => 'boolean'];

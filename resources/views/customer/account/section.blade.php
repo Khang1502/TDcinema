@@ -26,14 +26,23 @@
                         </div>
                         @if(session('status') === 'notifications-read')<div data-inline-notification class="account-success">Đã đánh dấu toàn bộ thông báo là đã đọc.</div>@endif
                         <div class="notification-list">
+                            @foreach($expiredTickets as $ticket)
+                                @php $expiredUnread = !$readAt || $ticket->updated_at?->greaterThan(\Carbon\Carbon::parse($readAt)); @endphp
+                                <article class="notification-item {{ $expiredUnread ? 'unread' : '' }}">
+                                    <span class="notification-icon">⚠️</span>
+                                    <div><strong>Vé xem {{ $ticket->showtime?->movie?->title ?? 'phim' }} đã bị hủy vì quá hạn suất chiếu</strong><p>Suất {{ $ticket->showtime?->start_time?->format('H:i · d/m/Y') }} tại {{ $ticket->showtime?->room?->cinema?->name ?? 'TD Cinema' }}, ghế {{ $ticket->seat?->seat_row }}{{ $ticket->seat?->seat_number }}. Vé không còn hiệu lực check-in.</p><a href="{{ route('customer.tickets') }}">Xem vé →</a></div>
+                                    @if($expiredUnread)<span class="unread-dot" aria-label="Chưa đọc"></span>@endif
+                                </article>
+                            @endforeach
                             @forelse($upcomingTickets as $ticket)
-                                <article class="notification-item {{ $readAt ? '' : 'unread' }}">
+                                @php $upcomingUnread = !$readAt || $ticket->booked_at && \Carbon\Carbon::parse($ticket->booked_at)->greaterThan(\Carbon\Carbon::parse($readAt)); @endphp
+                                <article class="notification-item {{ $upcomingUnread ? 'unread' : '' }}">
                                     <span class="notification-icon">🎟</span>
                                     <div><strong>Sắp đến giờ xem {{ $ticket->showtime->movie->title ?? 'phim' }}</strong><p>{{ \Carbon\Carbon::parse($ticket->showtime->start_time)->format('H:i · d/m/Y') }} tại {{ $ticket->showtime->room->cinema->name ?? 'TD Cinema' }}, ghế {{ $ticket->seat->seat_row ?? '' }}{{ $ticket->seat->seat_number ?? '' }}.</p></div>
-                                    @unless($readAt)<span class="unread-dot" aria-label="Chưa đọc"></span>@endunless
+                                    @if($upcomingUnread)<span class="unread-dot" aria-label="Chưa đọc"></span>@endif
                                 </article>
                             @empty
-                                <div class="account-empty"><strong>Chưa có thông báo mới</strong><p>Thông báo sẽ xuất hiện trong vòng 2 giờ trước giờ chiếu.</p></div>
+                                @if($expiredTickets->isEmpty())<div class="account-empty"><strong>Chưa có thông báo mới</strong><p>Thông báo sẽ xuất hiện trong vòng 2 giờ trước giờ chiếu.</p></div>@endif
                             @endforelse
                         </div>
                     @elseif($section === 'gifts')
@@ -60,13 +69,13 @@
                             <div class="member-benefit-grid">
                                 <a href="{{ route('customer.tickets') }}"><span aria-hidden="true">🎟</span><strong>Vé của bạn</strong><p>Xem lịch sử đặt vé, thông tin suất chiếu và mã vé.</p></a>
                                 <a href="{{ route('customer.gifts') }}"><span aria-hidden="true">%</span><strong>Quà tặng & ưu đãi</strong><p>Tìm mã khuyến mãi khả dụng để áp dụng khi thanh toán.</p></a>
-                                <div><span aria-hidden="true">★</span><strong>{{ number_format(auth()->user()->points ?? 0, 0, ',', '.') }} điểm Stars</strong><p>Điểm trên tài khoản của bạn. Hiện chưa hỗ trợ đổi điểm để giảm giá đơn hàng.</p></div>
+                                <div><span aria-hidden="true">★</span><strong>{{ number_format(auth()->user()->points ?? 0, 0, ',', '.') }} điểm Stars</strong><p>Có thể chọn đổi Stars ở bước thanh toán khi chương trình đang bật. Tỷ lệ quy đổi hiện tại được hiển thị tại đó.</p></div>
                             </div>
                         </section>
                         <div class="policy-list">
                             <details open><summary>Đổi hoặc hủy vé</summary><p>Vé đã thanh toán không hỗ trợ đổi suất tự động. Trường hợp suất chiếu bị hủy, TD Cinema sẽ liên hệ và hoàn tiền theo phương thức thanh toán ban đầu.</p></details>
                             <details><summary>Thời gian giữ ghế</summary><p>Ghế được giữ trong 10 phút xuyên suốt bước chọn combo và thanh toán. Khi hết thời gian, hệ thống tự động giải phóng ghế.</p></details>
-                            <details><summary>Điểm Stars và ưu đãi</summary><p>Điểm Stars hiện được hiển thị trên tài khoản và chưa dùng để giảm giá khi thanh toán. Mỗi giao dịch áp dụng một mã khuyến mãi khả dụng.</p></details>
+                            <details><summary>Điểm Stars và ưu đãi</summary><p>Mỗi giao dịch áp dụng tối đa một mã khuyến mãi khả dụng. Bạn có thể dùng thêm Stars còn lại để giảm số tiền phải thanh toán khi chức năng đổi điểm được bật. Stars đã đổi được trả lại theo phần tiền hoàn nếu đơn được duyệt hoàn.</p></details>
                             <details><summary>Bảo mật tài khoản</summary><p>Không chia sẻ mật khẩu hoặc mã vé QR. TD Cinema không yêu cầu khách hàng cung cấp mật khẩu qua điện thoại hay mạng xã hội.</p></details>
                         </div>
                     @endif

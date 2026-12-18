@@ -14,13 +14,14 @@
 <div class="counter-food-page mx-auto px-4 text-slate-100 space-y-5">
     <div class="flex justify-between items-center gap-3"><div><p class="text-sm text-slate-400">Bắp nước · bán tại quầy không cần vé hoặc tài khoản khách</p><h1 class="text-3xl font-bold">Bán bắp nước tại quầy</h1></div><a class="text-blue-300" href="{{ route('admin.food-orders.index', ['view' => 'all']) }}">← Quay về Quản lý bắp nước</a></div>
     <div class="rounded-xl border border-sky-700 bg-sky-950/60 px-4 py-3 text-sky-100" role="status">
-        @if($activeShift)Ca #{{ $activeShift->id }} đang mở tại {{ $activeShift->cinema?->name }}.
+        @if($activeShift)Ca #{{ $activeShift->id }} đang mở tại {{ $activeShift->cinema?->name }}.@if($operatingShiftId) <a class="font-semibold underline" href="{{ route('admin.cashier-shifts.show', $activeShift) }}">Quay lại ca</a>.@endif
         @elseif($hasShiftAtPreviousCinema)Ca tại rạp trước chưa được đóng. Liên hệ quản trị viên để đóng ca cũ trước khi bán hàng tại rạp hiện tại.
         @else Chưa mở ca thu ngân. <a class="font-semibold underline" href="{{ route('admin.cashier-shifts.index') }}">Mở ca để bắt đầu bán hàng</a>. @endif
     </div>
     @if($errors->any())<div class="rounded-lg border border-red-700 bg-red-950/60 p-4 text-red-200" role="alert">{{ $errors->first() }}</div>@endif
     <form method="POST" action="{{ route('admin.food-orders.store') }}" class="space-y-5" id="food-sale-form">
         @csrf
+        @if($operatingShiftId)<input type="hidden" name="shift_id" value="{{ $operatingShiftId }}">@endif
         <input type="hidden" name="sale_token" value="{{ $saleToken }}">
         <input type="hidden" name="quoted_amount" value="" id="food-quoted-amount">
         <p class="text-sm text-slate-400">Chọn tối đa {{ config('booking_limits.quantity_per_food_item') }} phần cho mỗi loại, giống trang đặt vé online.</p>
@@ -70,7 +71,7 @@
             <legend class="px-2 font-semibold">Phương thức thanh toán</legend>
             <div class="flex flex-wrap gap-5">
                 <label class="flex items-center gap-2"><input type="radio" name="payment_method" value="cash" data-food-payment-method @checked($initialPaymentMethod === 'cash') @disabled(!$cashMethod)> Tiền mặt</label>
-                <label class="flex items-center gap-2"><input type="radio" name="payment_method" value="bank_transfer" data-food-payment-method @checked($initialPaymentMethod === 'bank_transfer') @disabled(!$transferReady)> Chuyển khoản VietQR</label>
+                <label class="flex items-center gap-2"><input type="radio" name="payment_method" value="bank_transfer" data-food-payment-method @checked($initialPaymentMethod === 'bank_transfer') @disabled(!$transferReady)> Ngân hàng (VietQR)</label>
             </div>
             @unless($cashMethod || $transferReady)<p class="text-rose-300">Chưa có phương thức thanh toán tại quầy đang hoạt động.</p>@endunless
         </fieldset>

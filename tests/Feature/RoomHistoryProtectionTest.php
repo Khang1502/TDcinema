@@ -74,6 +74,8 @@ class RoomHistoryProtectionTest extends TestCase
         $this->assertDatabaseHas('seats', ['id' => $a2->id, 'status' => 1]);
         $this->assertDatabaseHas('seats', ['room_id' => $room->id, 'seat_row' => 'A', 'seat_number' => 3]);
         $this->assertDatabaseCount('tickets', 1);
+        $this->delete(route('admin.rooms.destroy', $room))->assertSessionHasErrors('status');
+        $show->update(['status' => 'cancelled']);
         $this->delete(route('admin.rooms.destroy', $room))->assertRedirect();
         $this->assertDatabaseHas('rooms', ['id' => $room->id, 'status' => 'inactive']);
         $this->assertDatabaseHas('tickets', ['id' => $ticket->id]);

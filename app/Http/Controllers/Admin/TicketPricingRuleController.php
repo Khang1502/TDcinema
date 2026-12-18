@@ -116,9 +116,9 @@ class TicketPricingRuleController extends Controller
             $request->merge(['conditions' => $submittedConditions]);
         }
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
+            'name' => ['required', 'string', 'max:120', new \App\Rules\StartsWithLetterOrNumber()],
             'effect' => ['required', Rule::in(['fixed_price', 'surcharge', 'discount'])],
-            'amount' => ['required', 'numeric', 'between:0,9999999999.99', 'regex:/^\d+(?:\.\d{1,2})?$/'],
+            'amount' => ['required', 'numeric', 'between:0,99999999.99', 'regex:/^\d+(?:\.\d{1,2})?$/'],
             'priority' => ['nullable', 'integer', 'between:-10000,10000'],
             'stackable' => ['nullable', 'boolean'], 'active' => ['nullable', 'boolean'],
             'starts_at' => ['nullable', 'date'], 'ends_at' => ['nullable', 'date', 'after:starts_at'],

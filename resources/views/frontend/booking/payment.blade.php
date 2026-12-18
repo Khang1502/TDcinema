@@ -27,6 +27,9 @@
       data-member-level="{{ $memberLevel?->name }}"
       data-earn-unit="{{ $membershipSettings->earn_unit }}"
       data-membership-enabled="{{ $membershipSettings->is_enabled ? 'true' : 'false' }}"
+      data-redemption-enabled="{{ $membershipSettings->is_enabled && $membershipSettings->redemption_enabled ? 'true' : 'false' }}"
+      data-redeem-value="{{ $membershipSettings->redeem_value_vnd }}"
+      data-available-points="{{ auth()->user()->points ?? 0 }}"
       data-applied-code="{{ $appliedPromo?->code ?? '' }}"
       data-applied-stack="{{ $appliedPromo?->stack_with_membership ? 'true' : 'false' }}"
       data-promo-discount="{{ $promoDiscount }}"
@@ -100,6 +103,13 @@
                         <div><strong>Stars khả dụng <b>{{ number_format(auth()->user()->points ?? 0, 0, ',', '.') }}</b></strong><p>{{ number_format(auth()->user()->tierScore(), 0, ',', '.') }} điểm xét hạng. Quyền lợi hạng được áp dụng khi không dùng mã hoặc khi mã cho phép cộng dồn.</p></div>
                         <a href="{{ route('customer.membership') }}#member-benefits" target="_blank" rel="noopener">Xem quyền lợi <span aria-hidden="true">↗</span></a>
                     </div>
+                    @if($membershipSettings->is_enabled && $membershipSettings->redemption_enabled)
+                        <div class="stars-redeem">
+                            <label for="redeemPoints">Đổi Stars để giảm tiền đơn hàng</label>
+                            <div class="stars-redeem-control"><input id="redeemPoints" type="number" inputmode="numeric" min="0" step="1" value="0" aria-describedby="redeemHint"><button type="button" id="redeemAll">Dùng tối đa</button></div>
+                            <small id="redeemHint">1 Star = {{ number_format($membershipSettings->redeem_value_vnd, 0, ',', '.') }} đ. Giữ lại ít nhất 1 đ để ghi nhận thanh toán; Stars đã đổi được trả lại theo phần tiền hoàn nếu đơn được duyệt hoàn.</small>
+                        </div>
+                    @endif
                 </section>
 
                 <div class="divider divider-lg"></div>
@@ -144,6 +154,7 @@
                     <div class="row"><span>Combo</span><span id="comboTotal">{{ number_format($comboTotal, 0, ',', '.') }} đ</span></div>
                 @endif
                 <div class="row promo-row" id="promoRow"><span><span id="summaryDiscountLabel">{{ $appliedPromo ? ($appliedPromo->stack_with_membership ? 'Ưu đãi hạng + mã' : 'Khuyến mãi') : 'Ưu đãi thành viên' }}</span> <b id="summaryPromoCode"></b></span><span id="promoValue">-{{ number_format($promoDiscount, 0, ',', '.') }} đ</span></div>
+                <div class="row promo-row" id="redeemRow" hidden><span>Đổi <b id="redeemCount">0</b> Stars</span><span id="redeemValue">0 đ</span></div>
                 @if($membershipSettings->is_enabled)<p class="membership-points-preview">Hoàn tất đơn này, bạn nhận <b id="pointsEstimate">{{ floor($amountDue / max(1,$membershipSettings->earn_unit)) }}</b> Stars.</p>@endif
                 <div class="divider"></div>
                 <div class="total"><span>Tổng thanh toán</span><span id="grandTotal">{{ number_format($amountDue, 0, ',', '.') }} đ</span></div>
@@ -155,6 +166,7 @@
                     <input type="hidden" name="payment_method" id="payMethod" value="">
                     <input type="hidden" name="total" id="payTotal" value="{{ $grandTotal }}">
                     <input type="hidden" name="quoted_amount" id="payQuotedAmount" value="{{ $amountDue }}">
+                    <input type="hidden" name="redeem_points" id="payRedeemPoints" value="0">
                     <div class="actions">
                         <a href="{{ route('booking.combo', $showtime) }}" class="btn-action ghost">Quay lại</a>
                         <button type="button" class="btn-action primary" id="btnPay" disabled>Thanh toán</button>
@@ -176,6 +188,7 @@
             <div class="row-line"><span>Ghế</span><span id="modalSeats">{{ $selectedSeats->implode(', ') ?: 'N/A' }}</span></div>
             <div class="divider"></div>
             <div class="row-line" id="modalPromoRow" hidden><span><span id="modalDiscountLabel">Khuyến mãi</span> <b id="modalPromoCode"></b></span><strong id="modalPromoValue"></strong></div>
+            <div class="row-line" id="modalRedeemRow" hidden><span>Đổi Stars</span><strong id="modalRedeemValue"></strong></div>
             <div class="row-line"><span>Tổng tạm tính</span><strong id="modalTotal">{{ number_format($grandTotal,0,',','.') }} đ</strong></div>
             <p class="payment-demo-note" id="modalDemoNote" hidden>Đây là thanh toán mô phỏng cho đồ án. Không có tiền được trừ từ tài khoản của bạn.</p>
             <div class="agree">

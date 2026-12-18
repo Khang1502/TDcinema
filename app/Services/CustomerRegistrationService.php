@@ -13,9 +13,9 @@ class CustomerRegistrationService
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber()],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:150', 'unique:users,email'],
-            'phone' => ['nullable', 'string', 'max:20', 'unique:users,phone'],
+            'phone' => ['nullable', 'string', 'max:20', 'regex:/^[0-9]+$/', 'unique:users,phone'],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ];
     }

@@ -68,6 +68,7 @@
                     <div class="item"><span class="label">Vé</span><span class="value">{{ number_format($ticketTotal, 0, ',', '.') }} đ</span></div>
                     <div class="item"><span class="label">Combo</span><span class="value">{{ number_format($comboTotal, 0, ',', '.') }} đ</span></div>
                     @if(($promoDiscount ?? 0) > 0)<div class="item"><span class="label">Khuyến mãi {{ $appliedPromoCode ?? '' }}</span><span class="value">-{{ number_format($promoDiscount, 0, ',', '.') }} đ</span></div>@endif
+                    @if(($pointsRedeemed ?? 0) > 0)<div class="item"><span class="label">Đã đổi {{ number_format($pointsRedeemed, 0, ',', '.') }} Stars</span><span class="value">-{{ number_format($redemptionDiscount, 0, ',', '.') }} đ</span></div>@endif
                 </div>
                 <div class="divider"></div>
                 <div class="total"><span>Tổng thanh toán</span><span>{{ number_format($grandTotal, 0, ',', '.') }} đ</span></div>

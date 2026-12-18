@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Cinema, Movie, Room, Showtime, User};
+use App\Models\{Cinema, Movie, Room, Seat, Showtime, User};
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -30,6 +30,7 @@ class AssignedCinemaShowtimeTest extends TestCase
     {
         $cinema = Cinema::create(['name' => 'Rạp thời lượng', 'address' => 'A', 'city' => 'HCM']);
         $room = Room::create(['cinema_id' => $cinema->id, 'name' => 'Phòng 1', 'type' => '2D']);
+        Seat::create(['room_id' => $room->id, 'seat_row' => 'A', 'seat_number' => 1, 'status' => 1]);
         $movie = Movie::create(['title' => 'Phim dài', 'duration' => 120, 'status' => 'now_showing']);
         $start = now()->addDay()->startOfHour();
         $this->actingAs(User::factory()->create(['role' => 'admin']))
@@ -46,6 +47,7 @@ class AssignedCinemaShowtimeTest extends TestCase
     {
         $cinema = Cinema::create(['name' => 'Rạp tái sử dụng', 'address' => 'A', 'city' => 'HCM']);
         $room = Room::create(['cinema_id' => $cinema->id, 'name' => 'Phòng 1', 'type' => '2D']);
+        Seat::create(['room_id' => $room->id, 'seat_row' => 'A', 'seat_number' => 1, 'status' => 1]);
         $movie = Movie::create(['title' => 'Phim thay thế', 'duration' => 90, 'status' => 'now_showing']);
         $start = now()->addDay()->startOfHour();
         Showtime::create(['movie_id' => $movie->id, 'room_id' => $room->id,

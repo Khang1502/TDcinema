@@ -15,6 +15,12 @@ class CashierShiftAssignmentTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(now()->startOfDay()->addHours(9));
+    }
+
     public function test_admin_and_manager_create_time_slots_for_their_cinema_without_assigning_staff(): void
     {
         $first = $this->cinema('Rạp A');
@@ -26,7 +32,7 @@ class CashierShiftAssignmentTest extends TestCase
             'shift_date' => now()->toDateString(), 'start_time' => '08:00', 'end_time' => '12:00'];
 
         $this->actingAs($manager)->get(route('admin.cashier-shifts.index'))->assertOk()
-            ->assertSee('Tạo khung ca')->assertDontSee('name="staff_id"', false);
+            ->assertSee('Mở khung ca')->assertDontSee('name="staff_id"', false);
         $this->actingAs($manager)->post(route('admin.cashier-shifts.assignments.store'), $payload)
             ->assertSessionHas('success');
         $this->assertDatabaseHas('cashier_shift_assignments', ['staff_id' => null, 'cinema_id' => $first->id]);
@@ -74,38 +80,98 @@ class CashierShiftAssignmentTest extends TestCase
         $this->assertDatabaseMissing('cashier_shift_assignments', ['id' => $slot->id]);
     }
 
-    public function test_staff_choose_a_shared_time_slot_at_their_cinema_and_cannot_reuse_it(): void
+    public function test_staff_join_a_shared_time_slot_with_their_own_opening_cash(): void
     {
         $cinema = $this->cinema('Rạp phân ca');
         $remote = $this->cinema('Rạp khác');
         $staff = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
         $other = User::factory()->create(['role' => 'staff', 'cinema_id' => $cinema->id]);
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]);
         $slot = $this->assignment($cinema);
         $remoteSlot = $this->assignment($remote);
         $tomorrow = $this->assignment($cinema, now()->addDay()->toDateString(), '13:00', '17:00');
 
         $this->actingAs($staff)->get(route('admin.cashier-shifts.index'))->assertOk()
-            ->assertSee('Chọn khung ca')->assertSee('value="'.$slot->id.'"', false)
-            ->assertDontSee('value="'.$tomorrow->id.'"', false);
-        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0])->assertSessionHasErrors('assignment_id');
-        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $remoteSlot->id])
+            ->assertSee('Tham gia ca làm việc')->assertSee('value="'.$slot->id.'"', false)
+            ->assertViewHas('joinAssignments', fn ($assignments) => ! $assignments->contains('id', $tomorrow->id));
+        $this->actingAs($manager)->get(route('admin.cashier-shifts.index'))->assertOk()
+            ->assertSee('Mở khung ca')->assertDontSee('Người nhận ca');
+        $this->post(route('admin.cashier-shifts.join'), ['opening_cash' => 0,
+            'assignment_id' => $slot->id])->assertForbidden();
+        $this->actingAs($staff)->post(route('admin.cashier-shifts.join'), ['opening_cash' => 0])
             ->assertSessionHasErrors('assignment_id');
-        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $tomorrow->id])
+        $this->post(route('admin.cashier-shifts.join'), ['opening_cash' => 0, 'assignment_id' => $remoteSlot->id])
             ->assertSessionHasErrors('assignment_id');
-        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $slot->id])
+        $this->post(route('admin.cashier-shifts.join'), ['opening_cash' => 0, 'assignment_id' => $tomorrow->id])
+            ->assertSessionHasErrors('assignment_id');
+        $this->post(route('admin.cashier-shifts.join'), ['opening_cash' => 100000, 'assignment_id' => $slot->id])
             ->assertSessionHas('success');
         $shift = CashierShift::where('cashier_id', $staff->id)->firstOrFail();
         $this->assertSame($slot->id, $shift->shift_assignment_id);
-        $this->post(route('admin.cashier-shifts.close', $shift), ['closing_cash' => 0])->assertSessionHas('success');
-        $this->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $slot->id])
+        $this->assertEquals(100000, $shift->opening_cash);
+        $this->actingAs($staff)->get(route('admin.cashier-shifts.index'))->assertOk()->assertSee('Ca #'.$shift->id.' của bạn');
+        $this->post(route('admin.cashier-shifts.close', $shift), ['closing_cash' => 100000])->assertSessionHas('success');
+        $this->post(route('admin.cashier-shifts.join'), ['opening_cash' => 0, 'assignment_id' => $slot->id])
             ->assertSessionHasErrors('assignment_id');
-        $this->actingAs($other)->post(route('admin.cashier-shifts.open'), ['opening_cash' => 0, 'assignment_id' => $slot->id])
+        $this->actingAs($other)->post(route('admin.cashier-shifts.join'), ['opening_cash' => 25000, 'assignment_id' => $slot->id])
             ->assertSessionHas('success');
         $this->assertSame(2, CashierShift::where('shift_assignment_id', $slot->id)->count());
-        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $cinema->id]);
+        $this->assertEquals(25000, CashierShift::where('cashier_id', $other->id)->firstOrFail()->opening_cash);
         $this->actingAs($manager)->put(route('admin.cashier-shifts.assignments.update', $slot), [
             'shift_date' => now()->toDateString(), 'start_time' => '09:00', 'end_time' => '12:00',
         ])->assertSessionHasErrors('assignment');
+    }
+
+    public function test_only_admin_and_authorized_manager_can_open_a_time_slot(): void
+    {
+        $first = $this->cinema('Rạp phân quyền');
+        $second = $this->cinema('Rạp khác');
+        $staff = User::factory()->create(['role' => 'staff', 'cinema_id' => $first->id]);
+        $remoteStaff = User::factory()->create(['role' => 'staff', 'cinema_id' => $second->id]);
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $first->id]);
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)->get(route('admin.permissions.index'))->assertOk()
+            ->assertSee('Mở khung ca thu ngân');
+        $this->get(route('admin.permissions.edit', $staff))->assertOk()
+            ->assertSee('Chỉ Admin và Manager');
+        $this->patch(route('admin.permissions.update', $staff), [
+            'role' => 'staff', 'permissions' => ['dashboard.view', 'tickets.manage', 'cashier-shifts.open'],
+        ])->assertRedirect();
+        $this->assertNotContains('cashier-shifts.open', $staff->fresh()->admin_permissions);
+
+        $manager->update(['admin_permissions' => ['dashboard.view', 'tickets.manage']]);
+        $this->actingAs($manager)->get(route('admin.cashier-shifts.index'))->assertOk()
+            ->assertDontSee('Mở khung ca');
+        $payload = ['cinema_id' => $first->id, 'shift_date' => now()->toDateString(),
+            'start_time' => '12:00', 'end_time' => '16:00'];
+        $this->post(route('admin.cashier-shifts.assignments.store'), $payload)
+            ->assertForbidden();
+
+        $manager->update(['admin_permissions' => ['dashboard.view', 'tickets.manage', 'cashier-shifts.open']]);
+        $this->actingAs($manager)->get(route('admin.cashier-shifts.index'))->assertOk()
+            ->assertSee('Mở khung ca');
+        $this->post(route('admin.cashier-shifts.assignments.store'), $payload)
+            ->assertSessionHas('success');
+        $this->assertTrue(CashierShiftAssignment::where('cinema_id', $first->id)
+            ->whereDate('shift_date', now()->toDateString())
+            ->where('start_time', '12:00')->where('end_time', '16:00')->exists());
+
+        $manager->update(['admin_permissions' => null]);
+        $this->post(route('admin.cashier-shifts.assignments.store'), array_replace($payload, [
+            'cinema_id' => $second->id,
+        ]))->assertForbidden();
+        $this->actingAs($admin)->post(route('admin.cashier-shifts.assignments.store'), array_replace($payload, [
+            'cinema_id' => $second->id,
+        ]))->assertSessionHas('success');
+        $opened = CashierShiftAssignment::where('cinema_id', $second->id)
+            ->orderByDesc('id')->firstOrFail();
+        $this->travelTo(now()->startOfDay()->addHours(12)->addMinutes(30));
+        $this->actingAs($remoteStaff)->post(route('admin.cashier-shifts.join'), [
+            'assignment_id' => $opened->id, 'opening_cash' => 25000,
+        ])->assertSessionHas('success');
+        $this->assertDatabaseHas('cashier_shifts', ['cashier_id' => $remoteStaff->id,
+            'cinema_id' => $second->id, 'shift_assignment_id' => $opened->id, 'opening_cash' => 25000]);
     }
 
     public function test_manager_can_review_closed_shift_activity_but_not_another_cinemas_shift(): void
@@ -153,11 +219,11 @@ class CashierShiftAssignmentTest extends TestCase
             'history_cinema_id' => $first->id, 'history_status' => 'closed',
             'history_from' => $yesterday->toDateString(), 'history_to' => $yesterday->toDateString(),
         ]))->assertOk()->assertSee('#'.$closedAtFirst->id.' ·')
-            ->assertDontSee('#'.$openAtFirst->id.' ·')->assertDontSee('#'.$closedAtSecond->id.' ·');
+            ->assertViewHas('history', fn ($history) => $history->getCollection()->pluck('id')->all() === [$closedAtFirst->id]);
         $this->actingAs($manager)->get(route('admin.cashier-shifts.index', [
             'history_cinema_id' => $second->id, 'history_cashier_id' => $staffB->id, 'history_status' => 'open',
         ]))->assertOk()->assertSee('#'.$openAtFirst->id.' ·')
-            ->assertDontSee('#'.$closedAtFirst->id.' ·')->assertDontSee('#'.$closedAtSecond->id.' ·');
+            ->assertViewHas('history', fn ($history) => $history->getCollection()->pluck('id')->all() === [$openAtFirst->id]);
         $this->actingAs($staffA)->get(route('admin.cashier-shifts.index', [
             'history_cashier_id' => $staffB->id,
         ]))->assertOk()->assertSee('#'.$closedAtFirst->id.' ·')

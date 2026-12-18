@@ -50,9 +50,9 @@ class FoodItemController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber()],
             'description' => ['nullable', 'string'],
-            'price' => ['required', 'numeric', 'min:0'],
+            'price' => ['bail', 'required', 'numeric', 'between:0,99999999.99', 'regex:/\A[0-9]+(?:\.[0-9]{1,2})?\z/'],
             'status' => ['required', Rule::in(array_keys(FoodItem::SALE_STATUS_LABELS))],
             'image' => ['nullable', 'image', 'max:2048'],
             'components_text' => ['nullable', 'string', 'max:3000'],
@@ -79,9 +79,9 @@ class FoodItemController extends Controller
     public function update(Request $request, FoodItem $food): RedirectResponse
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber()],
             'description' => ['nullable', 'string'],
-            'price' => ['required', 'numeric', 'min:0'],
+            'price' => ['bail', 'required', 'numeric', 'between:0,99999999.99', 'regex:/\A[0-9]+(?:\.[0-9]{1,2})?\z/'],
             'status' => ['required', Rule::in(array_keys(FoodItem::SALE_STATUS_LABELS))],
             'image' => ['nullable', 'image', 'max:2048'],
             'components_text' => ['nullable', 'string', 'max:3000'],
@@ -160,6 +160,9 @@ class FoodItemController extends Controller
                 throw ValidationException::withMessages(['components_text' => 'Mỗi dòng nhập theo dạng 2|Nước ngọt, số lượng từ 1 đến 20.']);
             }
             $name = trim($matches[2]);
+            if (! preg_match('/\A[\p{L}\p{N}]/u', $name)) {
+                throw ValidationException::withMessages(['components_text' => 'Tên thành phần phải bắt đầu bằng chữ hoặc số.']);
+            }
             $key = mb_strtolower($name);
             if (isset($names[$key])) throw ValidationException::withMessages(['components_text' => 'Không nhập trùng tên thành phần.']);
             $names[$key] = true;

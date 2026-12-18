@@ -29,7 +29,7 @@ class PaymentMethodController extends Controller
     {
         $data = $request->validate([
             'code' => ['required', 'string', 'max:40', 'regex:/^[a-z][a-z0-9_]{2,39}$/', Rule::unique('payment_methods', 'code')],
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber()],
             'description' => ['nullable', 'string', 'max:500'],
             'instructions' => ['nullable', 'string', 'max:2000'],
             'badge' => ['nullable', 'string', 'max:40'],
@@ -60,7 +60,7 @@ class PaymentMethodController extends Controller
         $data = $request->validate([
             'bank_bin' => ['required', 'digits:6', Rule::in(array_keys(VietQrBankDirectory::all()))],
             'bank_account' => ['required', 'regex:/^[A-Za-z0-9]{6,19}$/'],
-            'bank_account_name' => ['required', 'string', 'max:50'],
+            'bank_account_name' => ['required', 'string', 'max:50', new \App\Rules\StartsWithLetterOrNumber()],
             'is_enabled' => ['required', 'boolean'],
             'sale_token' => ['required', 'uuid'],
         ], ['bank_bin.in' => 'Chọn ngân hàng có trong danh sách VietQR.']);
@@ -82,7 +82,7 @@ class PaymentMethodController extends Controller
     {
         $this->authorizeBankSettings($paymentMethod);
         $data = $request->validate([
-            'name'=>['required', 'string', 'max:100'],
+            'name'=>['required', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber()],
             'description'=>['nullable', 'string', 'max:500'],
             'instructions'=>['nullable', 'string', 'max:2000'],
             'badge'=>['nullable', 'string', 'max:40'],
@@ -92,7 +92,7 @@ class PaymentMethodController extends Controller
             ...($paymentMethod->code === 'bank_transfer' ? [
                 'bank_bin' => [Rule::requiredIf($request->boolean('is_enabled')), 'nullable', 'digits:6', Rule::in(array_keys(VietQrBankDirectory::all()))],
                 'bank_account' => [Rule::requiredIf($request->boolean('is_enabled')), 'nullable', 'regex:/^[A-Za-z0-9]{6,19}$/'],
-                'bank_account_name' => [Rule::requiredIf($request->boolean('is_enabled')), 'nullable', 'string', 'max:50'],
+                'bank_account_name' => [Rule::requiredIf($request->boolean('is_enabled')), 'nullable', 'string', 'max:50', new \App\Rules\StartsWithLetterOrNumber()],
             ] : []),
         ], ['bank_bin.in' => 'Chọn ngân hàng có trong danh sách VietQR.']);
         $logo = $data['logo'] ?? null;

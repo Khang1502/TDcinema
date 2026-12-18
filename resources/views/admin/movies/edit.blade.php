@@ -37,7 +37,7 @@
                     </div>
                     <div>
                         <label class="label">Thời lượng (phút) *</label>
-                        <input type="number" name="duration" value="{{ old('duration', $movie->duration) }}" class="input" required>
+                        <input type="number" name="duration" min="1" max="600" step="1" value="{{ old('duration', $movie->duration) }}" class="input" required>
                     </div>
                     @include('admin.movies._genre-picker')
                     <div>
@@ -78,7 +78,7 @@
                     </div>
                     <div>
                         <label class="label">Diễn viên</label>
-                        <input name="actors" value="{{ old('actors', $movie->actors) }}" class="input">
+                        <input name="actors" maxlength="2000" value="{{ old('actors', $movie->actors) }}" class="input">
                     </div>
                     <div>
                         <label class="label">Trailer URL hoặc tệp video (tùy chọn)</label>
@@ -102,6 +102,10 @@
                     <div>
                         <label class="label">Điểm đánh giá (0-5)</label>
                         <input type="number" step="0.1" min="0" max="5" name="rating_avg" value="{{ old('rating_avg', $movie->rating_avg) }}" class="input">
+                    </div>
+                    <div>
+                        <label class="label">Lượt đánh giá</label>
+                        <input type="number" step="1" min="0" max="1000000" name="review_count" value="{{ old('review_count', $movie->review_count) }}" class="input">
                     </div>
                 </div>
 

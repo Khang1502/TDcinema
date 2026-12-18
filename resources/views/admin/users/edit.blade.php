@@ -2,7 +2,7 @@
 @section('title', 'Chỉnh sửa người dùng')
 
 @push('styles')
-    <link rel="stylesheet" href="{{ asset('assets/css/admin/users.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/css/admin/users.css') }}?v={{ filemtime(public_path('assets/css/admin/users.css')) }}">
 @endpush
 
 @push('scripts')

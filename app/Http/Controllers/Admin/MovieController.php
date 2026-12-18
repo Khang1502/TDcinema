@@ -161,24 +161,27 @@ class MovieController extends Controller
         }
 
         $data = $request->validate([
-            'title'        => ['required', 'string', 'max:255'],
+            'title'        => ['required', 'string', 'max:255', new \App\Rules\StartsWithLetterOrNumber()],
             'description'  => ['nullable', 'string'],
             'genre'        => ['nullable', 'string', 'max:100'],
             'age_rating'   => ['nullable', 'in:P,K,T13,T16,T18'],
-            'duration'     => ['required', 'integer', 'min:1'],
-            'director'     => ['nullable', 'string', 'max:100'],
-            'actors'       => ['nullable', 'string'],
+            'duration'     => ['required', 'integer', 'between:1,600', 'regex:/\A[0-9]+\z/'],
+            'director'     => ['nullable', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber()],
+            'actors'       => ['nullable', 'string', 'max:2000', new \App\Rules\StartsWithLetterOrNumber(true)],
             'trailer_url'  => ['nullable', 'url'],
             'trailer'      => ['nullable', 'file', 'mimetypes:video/mp4,video/webm,video/quicktime', 'max:51200'],
             'remove_trailer' => ['nullable', 'boolean'],
             'release_date' => ['nullable', 'date'],
             'status'       => ['required', 'in:now_showing,upcoming,inactive'],
-            'rating_avg'   => ['nullable', 'numeric', 'min:0', 'max:5'],
-            'review_count' => ['nullable', 'integer', 'min:0'],
+            'rating_avg'   => ['nullable', 'numeric', 'min:0', 'max:5', 'regex:/\A[0-9]+(?:\.[0-9]+)?\z/'],
+            'review_count' => ['nullable', 'integer', 'between:0,1000000', 'regex:/\A[0-9]+\z/'],
             'poster'       => ['nullable', 'image', 'max:2048'],
             'banner'       => ['nullable', 'image', 'max:4096'],
         ], ['genre.max' => 'Bạn đã chọn quá nhiều thể loại. Vui lòng bỏ bớt để tiếp tục.']);
 
+        if ((float) ($data['rating_avg'] ?? 0) > 0 && (int) ($data['review_count'] ?? 0) === 0) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['rating_avg' => 'Phim cần có lượt đánh giá trước khi đặt điểm đánh giá.']);
+        }
         $names = MovieGenres::parse($data['genre'] ?? null);
         $lookup = MovieGenres::lookup();
         $previousKeys = $id ? array_map(MovieGenre::key(...),MovieGenres::parse(Movie::whereKey($id)->value('genre'))) : [];

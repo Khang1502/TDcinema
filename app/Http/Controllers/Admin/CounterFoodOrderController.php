@@ -14,6 +14,7 @@ use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Models\User;
 use App\Support\AssignedCinema;
+use App\Support\CounterSaleShift;
 use App\Support\FoodComponents;
 use App\Support\FoodPickupQr;
 use App\Support\MoneyAmount;
@@ -151,10 +152,7 @@ class CounterFoodOrderController extends Controller
     public function create(Request $request)
     {
         $assignedCinemaId = AssignedCinema::id($request->user());
-        $activeShift = CashierShift::with('cinema')->where('cashier_id', $request->user()->id)
-            ->where('active_claim', 1)
-            ->when($assignedCinemaId, fn ($query) => $query->where('cinema_id', $assignedCinemaId))
-            ->first();
+        $activeShift = CounterSaleShift::active($request);
         $hasShiftAtPreviousCinema = $assignedCinemaId !== null && ! $activeShift
             && CashierShift::where('cashier_id', $request->user()->id)->where('active_claim', 1)->exists();
         $products = FoodItem::when(! $request->user()->hasAdminPermission('foods.manage'), fn ($query) => $query->where('is_hidden', false))
@@ -166,6 +164,7 @@ class CounterFoodOrderController extends Controller
             'foodStockLimits' => $foodStockLimits,
             'saleToken' => old('sale_token', (string) Str::uuid()),
             'activeShift' => $activeShift,
+            'operatingShiftId' => $request->filled('shift_id') ? $activeShift?->id : null,
             'hasShiftAtPreviousCinema' => $hasShiftAtPreviousCinema,
             'cashMethod' => PaymentMethod::where('code', 'cash')->where('is_enabled', true)->first(),
             'transferMethod' => PaymentMethod::where('code', 'bank_transfer')->first(),
@@ -199,15 +198,13 @@ class CounterFoodOrderController extends Controller
         ]);
         $quantities = collect($data['items'])->filter(fn ($quantity) => (int) $quantity > 0);
         if ($quantities->isEmpty()) throw ValidationException::withMessages(['items' => 'Chọn ít nhất một sản phẩm.']);
-        $orderId = DB::transaction(function () use ($data, $quantities, $request, $cinemaId, $membership, $promotions) {
+        $orderId = DB::transaction(function () use ($data, $quantities, $request, $membership, $promotions) {
             $existing = FoodOrder::where('sale_token', $data['sale_token'])->first();
             if ($existing) {
                 AssignedCinema::foodOrder($request->user(), $existing);
                 return $existing->id;
             }
-            $shift = CashierShift::where('cashier_id', $request->user()->id)
-                ->when($cinemaId, fn ($query) => $query->where('cinema_id', $cinemaId))
-                ->where('active_claim', 1)->lockForUpdate()->first();
+            $shift = CounterSaleShift::active($request, lock: true);
             if (! $shift) throw ValidationException::withMessages(['shift' => 'Mở ca thu ngân trước khi bán bắp nước.']);
             $customer = ($data['customer_type'] ?? 'guest') === 'member'
                 ? User::whereKey($data['user_id'])->where('role', 'customer')
@@ -314,8 +311,12 @@ class CounterFoodOrderController extends Controller
     {
         AssignedCinema::foodOrder($request->user(), $foodOrder);
         return view('admin.food-orders.show', [
+            'cashPayoutShiftOpen' => $request->user()->role === 'staff'
+                && CashierShift::where('cashier_id', $request->user()->id)
+                    ->where('cinema_id', $request->user()->cinema_id)->where('active_claim', 1)->exists(),
             'order' => $foodOrder->load(['order.invoices.promotion', 'items.foodItem', 'fulfillments.item.foodItem', 'fulfillments.actor',
-                'payment', 'paidPayment', 'refundRequests.requester', 'refundRequests.approver', 'refundRequests.settler',
+                'payment', 'paidPayment', 'refundRequests.requester', 'refundRequests.approver',
+                'refundRequests.rejecter', 'refundRequests.settler',
                 'ticket.paidPayment', 'ticket.showtime.movie', 'ticket.showtime.room.cinema', 'ticket.seat', 'user', 'seller']),
         ]);
     }

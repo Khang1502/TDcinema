@@ -92,7 +92,7 @@ class UserController extends Controller
     public function create(): View
     {
         Gate::authorize('create', User::class);
-        $cinemas = Cinema::orderBy('name')->get(['id','name']);
+        $cinemas = Cinema::orderBy('name')->get(['id','name','status']);
         $adminOnly = request()->boolean('admin_only');
         return view('admin.users.create', compact('cinemas', 'adminOnly'));
     }
@@ -101,14 +101,15 @@ class UserController extends Controller
     {
         Gate::authorize('create', User::class);
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber()],
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
-            'phone' => ['nullable', 'string', 'max:20'],
-            'birthday' => ['nullable', 'date'],
+            'phone' => ['nullable', 'string', 'regex:/^0[35789][0-9]{8}$/', Rule::unique('users', 'phone')],
+            'birthday' => ['nullable', 'date', 'before_or_equal:today'],
             'address' => ['nullable', 'string', 'max:255'],
             'role' => ['required', Rule::in(['admin', 'manager', 'staff', 'customer'])],
             'status' => ['required', Rule::in(['active', 'blocked'])],
-            'cinema_id' => ['nullable', 'exists:cinemas,id'],
+            'cinema_id' => [Rule::requiredIf(in_array($request->input('role'), ['staff', 'manager'], true)),
+                'nullable', Rule::exists('cinemas', 'id')->where('status', 'active')],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'return_to' => ['nullable', Rule::in(['permissions', 'users'])],
         ]);
@@ -137,7 +138,7 @@ class UserController extends Controller
     public function edit(User $user): View
     {
         Gate::authorize('update', $user);
-        $cinemas = Cinema::orderBy('name')->get(['id','name']);
+        $cinemas = Cinema::orderBy('name')->get(['id','name','status']);
         return view('admin.users.edit', compact('user','cinemas'));
     }
 
@@ -145,14 +146,15 @@ class UserController extends Controller
     {
         Gate::authorize('update', $user);
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'max:100', new \App\Rules\StartsWithLetterOrNumber()],
             'email' => ['required', 'email', 'max:150', Rule::unique('users', 'email')->ignore($user->id)],
-            'phone' => ['nullable', 'string', 'max:20'],
-            'birthday' => ['nullable', 'date'],
+            'phone' => ['nullable', 'string', 'regex:/^0[35789][0-9]{8}$/', Rule::unique('users', 'phone')->ignore($user->id)],
+            'birthday' => ['nullable', 'date', 'before_or_equal:today'],
             'address' => ['nullable', 'string', 'max:255'],
             'role' => ['required', Rule::in(['admin', 'manager', 'staff', 'customer'])],
             'status' => ['required', Rule::in(['active', 'blocked'])],
-            'cinema_id' => ['nullable', 'exists:cinemas,id'],
+            'cinema_id' => [Rule::requiredIf(in_array($request->input('role'), ['staff', 'manager'], true)),
+                'nullable', Rule::exists('cinemas', 'id')->where('status', 'active')],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
             'return_to' => ['nullable', Rule::in(['permissions', 'users'])],
         ]);

@@ -1,10 +1,12 @@
 @extends('admin.layouts.app')
 @section('title','Quản lý footer')
 @push('styles')<link rel="stylesheet" href="{{ asset('assets/css/admin/footer-editor.css') }}?v={{ filemtime(public_path('assets/css/admin/footer-editor.css')) }}"><link rel="stylesheet" href="{{ asset('assets/css/admin/footer-layout.css') }}?v={{ filemtime(public_path('assets/css/admin/footer-layout.css')) }}">@endpush
+@push('styles')<link rel="stylesheet" href="{{ asset('assets/css/admin/header-footer-tabs.css') }}?v={{ filemtime(public_path('assets/css/admin/header-footer-tabs.css')) }}">@endpush
 @section('content')
 @php $sections=['brand'=>['panel-bottom','Thương hiệu','Tên, giới thiệu & bản quyền'],'support'=>['circle-help','Liên kết hỗ trợ','Các trang hỗ trợ khách hàng'],'editorial'=>['newspaper','Góc điện ảnh','Nội dung & hệ thống rạp'],'contact'=>['building-2','Thông tin liên hệ','Địa chỉ, hotline & email'],'social'=>['globe','Mạng xã hội','Facebook, Instagram, YouTube']]; @endphp
 <div class="fe-page">
     <header class="fe-heading"><div><span class="fe-eyebrow">TD CINEMA · NỘI DUNG WEBSITE</span><h1>Thiết lập footer</h1><p>Chỉnh nội dung cuối trang theo từng nhóm. Lưu một lần để áp dụng trên website.</p></div><a class="fe-button" href="{{ route('home') }}#site-footer" target="_blank" rel="noopener">@include('admin.partials.icon',['name'=>'external-link','size'=>17]) Xem trên website</a></header>
+    @include('admin.header-footer.tabs', ['section' => 'footer'])
     @if($errors->any())<div class="fe-errors" data-inline-notification role="alert"><strong>Vui lòng kiểm tra các trường được đánh dấu.</strong>@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
     <form id="footer-settings-form" method="POST" action="{{ route('admin.footer.update') }}" data-footer-editor>@csrf @method('PUT')
         <div class="fe-layout"><aside class="fe-sidebar"><nav class="fe-tabs" aria-label="Nhóm nội dung footer">@foreach($sections as $key=>[$icon,$title,$hint])<button type="button" data-footer-tab="{{ $key }}" id="footer-tab-{{ $key }}" aria-controls="footer-panel-{{ $key }}">@include('admin.partials.icon',['name'=>$icon,'size'=>19])<span><strong>{{ $title }}</strong><small>{{ $hint }}</small></span></button>@endforeach</nav><p class="fe-side-note">@include('admin.partials.icon',['name'=>'info','size'=>17]) Nội dung được áp dụng sau khi bạn lưu thay đổi.</p></aside>

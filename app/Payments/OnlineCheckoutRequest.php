@@ -18,20 +18,21 @@ final readonly class OnlineCheckoutRequest
         public string $idempotencyKey,
         public string $method,
         public string $holdToken,
-        public int $holdExpiresAt
+        public int $holdExpiresAt,
+        public int $redeemPoints = 0
     ) {}
 
     public function withAmountVnd(int $amountVnd): self
     {
         return new self($this->userId, $this->showtimeId, $this->seatCodes, $this->comboItems,
             $this->promotionCode, $amountVnd, $this->idempotencyKey, $this->method,
-            $this->holdToken, $this->holdExpiresAt);
+            $this->holdToken, $this->holdExpiresAt, $this->redeemPoints);
     }
 
     public function withHoldToken(string $holdToken): self
     {
         return new self($this->userId, $this->showtimeId, $this->seatCodes, $this->comboItems,
             $this->promotionCode, $this->amountVnd, $this->idempotencyKey, $this->method,
-            $holdToken, $this->holdExpiresAt);
+            $holdToken, $this->holdExpiresAt, $this->redeemPoints);
     }
 }

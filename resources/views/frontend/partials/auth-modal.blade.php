@@ -55,7 +55,7 @@
             </div>
             <div>
                 <label for="register-phone">Số điện thoại</label>
-                <input id="register-phone" type="tel" name="phone" value="{{ old('phone') }}" placeholder="0901234567" autocomplete="tel" maxlength="20" aria-invalid="{{ $errors->registration->has('phone') ? 'true' : 'false' }}" @if($errors->registration->has('phone')) aria-describedby="register-phone-error" @endif>
+                <input id="register-phone" type="tel" name="phone" value="{{ old('phone') }}" placeholder="0901234567" inputmode="numeric" pattern="[0-9]*" autocomplete="tel" maxlength="20" aria-invalid="{{ $errors->registration->has('phone') ? 'true' : 'false' }}" @if($errors->registration->has('phone')) aria-describedby="register-phone-error" @endif>
                 @error('phone', 'registration')<div id="register-phone-error" class="auth-error" role="alert">{{ $message }}</div>@enderror
             </div>
             <div>

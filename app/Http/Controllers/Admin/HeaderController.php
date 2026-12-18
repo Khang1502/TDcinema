@@ -27,16 +27,16 @@ class HeaderController extends Controller
             $request->merge(['menus'=>$menus]);
         }
         $data = $request->validate([
-            'brand_name'=>['required','string','max:120'], 'logo'=>['nullable','image','mimes:jpg,jpeg,png,webp','max:2048'],
+            'brand_name'=>['required','string','max:120', new \App\Rules\StartsWithLetterOrNumber()], 'logo'=>['nullable','image','mimes:jpg,jpeg,png,webp','max:2048'],
             'login_label'=>['required','string','max:50'], 'join_label'=>['required','string','max:70'],
             'search_placeholder'=>['required','string','max:100'], 'show_search'=>['required','boolean'], 'show_membership'=>['required','boolean'],
             'menus'=>['required','array:'.implode(',',array_keys(HeaderSetting::MENUS)),'size:5'],
-            'menus.*'=>['array:label,url,is_visible,sort_order,children'], 'menus.*.label'=>['required','string','max:70'],
+            'menus.*'=>['array:label,url,is_visible,sort_order,children'], 'menus.*.label'=>['required','string','max:70', new \App\Rules\StartsWithLetterOrNumber()],
             'menus.*.url'=>['required','string','max:2048',new SafeSiteLink], 'menus.*.is_visible'=>['required','boolean'],
             'menus.*.sort_order'=>['required','integer','between:0,99'], 'menus.*.children'=>['present','array','max:8'],
-            'menus.*.children.*'=>['array:label,url,description'], 'menus.*.children.*.label'=>['required','string','max:120'],
+            'menus.*.children.*'=>['array:label,url,description'], 'menus.*.children.*.label'=>['required','string','max:120', new \App\Rules\StartsWithLetterOrNumber()],
             'menus.*.children.*.url'=>['required','string','max:2048',new SafeSiteLink], 'menus.*.children.*.description'=>['nullable','string','max:180'],
-            'about_title'=>['required','string','max:120'], 'about_subtitle'=>['required','string','max:500'], 'about_body'=>['required','string','max:12000'],
+            'about_title'=>['required','string','max:120', new \App\Rules\StartsWithLetterOrNumber()], 'about_subtitle'=>['required','string','max:500'], 'about_body'=>['required','string','max:12000'],
         ]);
         unset($data['logo']);
         $setting = HeaderSetting::current();

@@ -239,7 +239,7 @@ class ShowtimeCancellationTest extends TestCase
         $this->post(route('admin.food-refunds.approve', $refund))->assertSessionHas('success');
         $this->assertSame('open', $issue->fresh()->status);
         $this->post(route('admin.food-refunds.settle', $refund),
-            ['settlement_reference' => 'FOOD-CANCEL-PAID'])->assertSessionHas('success');
+            ['refund_code' => $refund->referenceCode(), 'settlement_reference' => 'FOOD-CANCEL-PAID'])->assertSessionHas('success');
         $this->assertSame('resolved', $issue->fresh()->status);
         $this->assertSame($admin->id, $issue->fresh()->resolved_by);
         $this->assertSame('FOOD-CANCEL-PAID', $issue->fresh()->resolution_reference);
@@ -274,7 +274,7 @@ class ShowtimeCancellationTest extends TestCase
             $refund = RefundRequest::where('food_order_id', $food->id)->firstOrFail();
             $this->post(route('admin.food-refunds.approve', $refund))->assertSessionHas('success');
             $this->post(route('admin.food-refunds.settle', $refund),
-                ['settlement_reference' => 'FOOD-CANCEL-'.$index])->assertSessionHas('success');
+                ['refund_code' => $refund->referenceCode(), 'settlement_reference' => 'FOOD-CANCEL-'.$index])->assertSessionHas('success');
             $this->assertSame($index === 0 ? 'open' : 'resolved', $issue->fresh()->status);
         }
     }

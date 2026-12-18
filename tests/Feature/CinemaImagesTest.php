@@ -125,7 +125,10 @@ class CinemaImagesTest extends TestCase
         $movie = Movie::create(['title' => 'Phim thử nghiệm', 'duration' => 90]);
         Showtime::create(['room_id' => $room->id, 'movie_id' => $movie->id, 'start_time' => now()->addDay(), 'end_time' => now()->addDay()->addMinutes(90), 'base_price' => 80000, 'status' => 'active']);
         $this->actingAs(User::factory()->create(['role' => 'admin']))
-            ->delete(route('admin.cinemas.destroy', $cinema))->assertSessionHas('warning');
+            ->delete(route('admin.cinemas.destroy', $cinema))->assertSessionHasErrors('status');
+        $this->assertSame('active', $cinema->fresh()->status);
+        Showtime::where('room_id', $room->id)->update(['status' => 'cancelled']);
+        $this->delete(route('admin.cinemas.destroy', $cinema))->assertSessionHas('warning');
         $this->assertSame('inactive', $cinema->fresh()->status);
         $this->assertSame('cinemas/booked.png', $cinema->fresh()->image_path);
         Storage::disk('public')->assertExists('cinemas/booked.png');

@@ -1,0 +1,14 @@
+:is(input,select,textarea)[aria-invalid="true"],
+:is(input,select,textarea).has-input-error{
+    border-color:#ef4444!important;
+    box-shadow:0 0 0 2px rgb(239 68 68 / 22%)!important;
+}
+.field-validation-error{
+    display:block;
+    margin-top:6px;
+    color:#f87171!important;
+    font-size:12px;
+    font-weight:600;
+    line-height:1.5;
+}
+.field-validation-error[hidden]{display:none!important}

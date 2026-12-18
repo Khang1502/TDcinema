@@ -68,3 +68,10 @@
 @media(max-width:600px){.footer-inner{grid-template-columns:1fr;gap:24px;}.info-grid{grid-template-columns:minmax(0,1fr);}}
 .member-gift-image{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#edf5ff;border-radius:9px;margin-bottom:18px}
 .gift-card form{margin-top:14px}.gift-card .account-action{width:100%;justify-content:center}.account-heading>a.account-action{white-space:nowrap;align-self:center}
+.account-dashboard-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}
+.account-dashboard-stats>a{display:grid;gap:8px;min-width:0;padding:18px;border:1px solid #dbe7f3;border-radius:12px;background:#f7fbff;color:#123a61;text-decoration:none}
+.account-dashboard-stats>a:hover,.account-dashboard-stats>a:focus-visible{border-color:#64a9e8;background:#eef7ff}
+.account-dashboard-stats span{font-size:12px;font-weight:700}.account-dashboard-stats strong{font-size:25px;line-height:1.1}.account-dashboard-stats small{color:#2879bd;font-size:11px;font-weight:700}
+.account-dashboard-next{margin-top:18px;padding:18px;border:1px solid #e2e9f0;border-radius:12px;background:#fff}
+.account-dashboard-next>div{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.account-dashboard-next h2{margin:0;color:#102a43;font-size:17px}.account-dashboard-next>div a{color:#2879bd;font-size:12px;font-weight:700;text-decoration:none}.account-dashboard-next>strong{display:block;color:#102a43;font-size:15px}.account-dashboard-next p{margin:8px 0 16px;color:#64748b;font-size:13px;line-height:1.55}.account-dashboard-next .account-action{display:inline-flex;text-decoration:none}
+@media(max-width:700px){.account-dashboard-stats{grid-template-columns:1fr}.account-dashboard-next>div{align-items:flex-start;flex-direction:column}}

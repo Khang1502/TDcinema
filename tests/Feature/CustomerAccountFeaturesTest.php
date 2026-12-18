@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Cinema, FoodOrder, Movie, Room, Seat, Showtime, Ticket, User};
+use App\Models\{Cinema, FoodOrder, Movie, Payment, Room, Seat, Showtime, Ticket, User};
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -93,6 +93,30 @@ class CustomerAccountFeaturesTest extends TestCase
         } finally {
             $this->travelBack();
         }
+    }
+
+    public function test_customer_is_notified_when_unchecked_ticket_expires_after_showtime(): void
+    {
+        $user = User::factory()->create(['role' => 'customer', 'email_verified_at' => now()]);
+        $cinema = Cinema::create(['name' => 'TD Cinema Test', 'address' => 'Test', 'city' => 'HCM']);
+        $room = Room::create(['cinema_id' => $cinema->id, 'name' => 'Phòng 1', 'type' => '2D']);
+        $movie = Movie::create(['title' => 'Phim đã chiếu xong', 'duration' => 90, 'status' => 'now_showing']);
+        $showtime = Showtime::create(['movie_id' => $movie->id, 'room_id' => $room->id,
+            'start_time' => now()->subHours(3), 'end_time' => now()->subHour(),
+            'base_price' => 80000, 'status' => 'active']);
+        $seat = Seat::create(['room_id' => $room->id, 'seat_row' => 'A', 'seat_number' => 1]);
+        $ticket = Ticket::create(['user_id' => $user->id, 'showtime_id' => $showtime->id,
+            'seat_id' => $seat->id, 'price' => 80000, 'status' => 'confirmed', 'booked_at' => now()->subDay()]);
+        Payment::create(['ticket_id' => $ticket->id, 'amount' => 80000, 'method' => 'cash', 'status' => 'paid']);
+
+        $this->actingAs($user)->get(route('customer.notifications'))->assertOk()
+            ->assertSee('Vé xem Phim đã chiếu xong đã bị hủy vì quá hạn suất chiếu')
+            ->assertSee('Vé không còn hiệu lực check-in.');
+        $this->assertSame('no_show', $ticket->fresh()->status);
+        $this->assertSame(Ticket::EXPIRED_REASON, $ticket->fresh()->cancellation_reason);
+        $this->actingAs($user)->get(route('customer.tickets'))->assertOk()
+            ->assertSee('Đã hủy · Quá hạn suất chiếu');
+        $this->assertSame(0, app(\App\Services\TicketExpiryService::class)->expireOverdue($ticket->id));
     }
 
     public function test_ticket_history_uses_compact_vietnamese_pagination(): void

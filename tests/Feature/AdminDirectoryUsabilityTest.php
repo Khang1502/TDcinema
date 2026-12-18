@@ -14,6 +14,7 @@ class AdminDirectoryUsabilityTest extends TestCase
     {
         $cinema = Cinema::create(['name'=>'Rạp kiểm thử','address'=>'Test','city'=>'HCM','status'=>'active']);
         $room = Room::create(['cinema_id'=>$cinema->id,'name'=>'Rạp 1','type'=>'2D']);
+        Seat::create(['room_id'=>$room->id,'seat_row'=>'Z','seat_number'=>1,'status'=>1]);
         $movie = Movie::create(['title'=>'Phim kiểm thử','duration'=>120,'status'=>'now_showing']);
         $show = Showtime::create(['movie_id'=>$movie->id,'room_id'=>$room->id,'start_time'=>now()->addDay()->startOfDay()->addHours(9),
             'end_time'=>now()->addDay()->startOfDay()->addHours(11),'base_price'=>100000,'status'=>'active']);
@@ -81,14 +82,17 @@ class AdminDirectoryUsabilityTest extends TestCase
     public function test_copying_an_overnight_show_preserves_duration_and_detects_target_conflicts(): void
     {
         $fixture = $this->fixture(); $source = $fixture['show'];
-        $source->update(['start_time'=>'2026-10-12 23:30:00','end_time'=>'2026-10-13 01:30:00']);
+        $sourceDay = now()->addDay()->toDateString();
+        $targetDay = now()->addDays(3)->toDateString();
+        $source->update(['start_time'=>$sourceDay.' 23:30:00',
+            'end_time'=>now()->addDays(2)->toDateString().' 01:30:00']);
         $this->actingAs(User::factory()->create(['role'=>'admin']))->post(route('admin.showtimes.clone-day'),
-            ['movie_id'=>$fixture['movie']->id,'source_date'=>'2026-10-12','target_date'=>'2026-10-14'])->assertSessionHas('success');
+            ['movie_id'=>$fixture['movie']->id,'source_date'=>$sourceDay,'target_date'=>$targetDay])->assertSessionHas('success');
         $copy = Showtime::where('id','!=',$source->id)->firstOrFail();
-        $this->assertSame('2026-10-14 23:30:00',$copy->start_time->toDateTimeString());
-        $this->assertSame('2026-10-15 01:30:00',$copy->end_time->toDateTimeString());
+        $this->assertSame($targetDay.' 23:30:00',$copy->start_time->toDateTimeString());
+        $this->assertSame(now()->addDays(4)->toDateString().' 01:30:00',$copy->end_time->toDateTimeString());
         $this->assertEquals($source->base_price,$copy->base_price);
-        $this->post(route('admin.showtimes.clone-day'),['movie_id'=>$fixture['movie']->id,'source_date'=>'2026-10-12','target_date'=>'2026-10-14'])->assertSessionHas('warning');
+        $this->post(route('admin.showtimes.clone-day'),['movie_id'=>$fixture['movie']->id,'source_date'=>$sourceDay,'target_date'=>$targetDay])->assertSessionHas('warning');
         $this->assertDatabaseCount('showtimes',2);
     }
 }

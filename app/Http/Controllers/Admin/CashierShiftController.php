@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\CashierShift;
 use App\Models\CashierShiftAssignment;
 use App\Models\Cinema;
+use App\Models\RefundRequest;
 use App\Models\User;
 use App\Support\AssignedCinema;
 use App\Support\MoneyAmount;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
@@ -18,7 +20,8 @@ class CashierShiftController extends Controller
 {
     private function authorizeSales(User $user): ?int
     {
-        abort_unless($user->hasAdminPermission('tickets.manage') || $user->hasAdminPermission('food-sales.manage'), 403);
+        abort_unless($user->hasAdminPermission('tickets.manage') || $user->hasAdminPermission('food-sales.manage')
+            || $user->hasAdminPermission('cashier-shifts.open') || $user->hasAdminPermission('cashier-shifts.manage'), 403);
         return AssignedCinema::id($user);
     }
 
@@ -56,6 +59,14 @@ class CashierShiftController extends Controller
 
         $canManageSchedule = in_array($request->user()->role, ['admin', 'manager'], true)
             && $request->user()->hasAdminPermission('cashier-shifts.manage');
+        $canOpenShift = in_array($request->user()->role, ['admin', 'manager'], true)
+            && $request->user()->hasAdminPermission('cashier-shifts.open');
+        $liveShifts = $canManageSchedule
+            ? CashierShift::with(['cashier', 'cinema', 'assignment'])
+                ->whereNull('closed_at')
+                ->when($cinemaId, fn ($query) => $query->where('cinema_id', $cinemaId))
+                ->orderByDesc('opened_at')->get()
+            : collect();
         $scheduleDate = $request->query('date', now()->toDateString());
         if (! is_string($scheduleDate) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $scheduleDate)
             || ! checkdate((int) substr($scheduleDate, 5, 2), (int) substr($scheduleDate, 8, 2), (int) substr($scheduleDate, 0, 4))) {
@@ -69,21 +80,25 @@ class CashierShiftController extends Controller
             $scheduleCinema = $cinemas->first();
             $scheduleCinemaId = (int) $scheduleCinema?->id;
         }
-        $scheduleAssignments = $canManageSchedule && $scheduleCinemaId
+        $scheduleAssignments = ($canManageSchedule || $canOpenShift) && $scheduleCinemaId
             ? CashierShiftAssignment::withCount('cashierShifts')->whereNull('staff_id')
                 ->where('cinema_id', $scheduleCinemaId)->whereDate('shift_date', $scheduleDate)
                 ->orderBy('start_time')->get()
             : collect();
         $editAssignment = $canManageSchedule ? $scheduleAssignments->firstWhere('id', (int) $request->query('edit')) : null;
         if ($editAssignment?->cashier_shifts_count) $editAssignment = null;
-        $todayAssignments = $request->user()->role === 'staff'
-            ? CashierShiftAssignment::with('cinema')->whereNull('staff_id')
-                ->where('cinema_id', $cinemaId)
-                ->whereDate('shift_date', now()->toDateString())->orderBy('start_time')->get()
+        $joinAssignments = $request->user()->role === 'staff' && $cinemaId
+            ? CashierShiftAssignment::whereNull('staff_id')->where('cinema_id', $cinemaId)
+                ->whereDate('shift_date', now()->toDateString())
+                ->whereDoesntHave('cashierShifts', fn ($query) => $query->where('cashier_id', $request->user()->id))
+                ->orderBy('start_time')->get()
             : collect();
-        $usedAssignmentIds = CashierShift::where('cashier_id', $request->user()->id)
-            ->whereNotNull('shift_assignment_id')->pluck('shift_assignment_id');
-        $availableAssignments = $todayAssignments->whereNotIn('id', $usedAssignmentIds)->values();
+        $approvedCashRefunds = $request->user()->role === 'staff' && $cinemaId && $settlementEvidenceReady
+            ? RefundRequest::with(['ticket.showtime.movie', 'foodOrder'])
+                ->where('cinema_id', $cinemaId)->where('status', 'approved')
+                ->whereHas('payment', fn ($query) => $query->where('method', 'cash'))
+                ->latest('id')->paginate(20, ['*'], 'payout_page')->withQueryString()
+            : new LengthAwarePaginator([], 0, 20);
 
         return view('admin.cashier-shifts.index', [
             'active' => $active, 'expected' => $active?->expectedCash(), 'history' => $history,
@@ -99,21 +114,21 @@ class CashierShiftController extends Controller
             'cinemas' => $cinemas,
             'historyCinemas' => $historyCinemas,
             'canManageSchedule' => $canManageSchedule,
+            'liveShifts' => $liveShifts,
+            'canOpenShift' => $canOpenShift,
             'scheduleDate' => $scheduleDate,
             'scheduleCinema' => $scheduleCinema,
             'scheduleAssignments' => $scheduleAssignments,
             'editAssignment' => $editAssignment,
-            'todayAssignments' => $todayAssignments,
-            'availableAssignments' => $availableAssignments,
+            'joinAssignments' => $joinAssignments,
+            'approvedCashRefunds' => $approvedCashRefunds,
         ]);
     }
 
-    public function open(Request $request)
+    public function join(Request $request)
     {
+        abort_unless($request->user()->role === 'staff', 403);
         $assignedId = $this->authorizeSales($request->user());
-        if (CashierShift::where('cashier_id', $request->user()->id)->where('active_claim', 1)->exists()) {
-            throw ValidationException::withMessages(['shift' => 'Bạn đang có một ca chưa đóng.']);
-        }
         $openingCash = $request->input('opening_cash');
         if (is_string($openingCash) && preg_match('/^0[0-9]+$/', $openingCash)) {
             throw ValidationException::withMessages([
@@ -121,33 +136,33 @@ class CashierShiftController extends Controller
             ]);
         }
         $data = $request->validate([
+            'assignment_id' => ['required', 'integer', 'exists:cashier_shift_assignments,id'],
             'opening_cash' => ['required', 'integer', 'min:0', 'max:999999999'],
-            'cinema_id' => [$assignedId ? 'nullable' : 'required', 'integer', 'exists:cinemas,id'],
-            'assignment_id' => [$request->user()->role === 'staff' ? 'required' : 'nullable', 'integer', 'exists:cashier_shift_assignments,id'],
         ]);
-        $cinemaId = $assignedId ?? (int) $data['cinema_id'];
-        abort_unless(Cinema::whereKey($cinemaId)->where('status', 'active')->exists(), 422);
+        abort_unless($assignedId && Cinema::whereKey($assignedId)->where('status', 'active')->exists(), 403);
 
-        DB::transaction(function () use ($request, $cinemaId, $data) {
+        DB::transaction(function () use ($request, $assignedId, $data) {
             User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
-            if (CashierShift::where('cashier_id', $request->user()->id)->where('active_claim', 1)->exists()) {
+            if (CashierShift::where('cashier_id', $request->user()->id)->where('active_claim', 1)->exists())
                 throw ValidationException::withMessages(['shift' => 'Bạn đang có một ca chưa đóng.']);
+            $assignment = CashierShiftAssignment::whereKey($data['assignment_id'])->lockForUpdate()->firstOrFail();
+            if ($assignment->staff_id !== null
+                || (int) $assignment->cinema_id !== $assignedId
+                || $assignment->shift_date->toDateString() !== now()->toDateString()
+                || $assignment->cashierShifts()->where('cashier_id', $request->user()->id)->exists()) {
+                throw ValidationException::withMessages(['assignment_id' => 'Chọn ca hôm nay của rạp mà bạn chưa tham gia.']);
             }
-            $assignment = null;
-            if ($request->user()->role === 'staff') {
-                $assignment = CashierShiftAssignment::whereKey($data['assignment_id'])->lockForUpdate()->firstOrFail();
-                if ($assignment->staff_id !== null
-                    || (int) $assignment->cinema_id !== $cinemaId
-                    || $assignment->shift_date->toDateString() !== now()->toDateString()
-                    || $assignment->cashierShifts()->where('cashier_id', $request->user()->id)->exists()) {
-                    throw ValidationException::withMessages(['assignment_id' => 'Chọn khung ca hôm nay của rạp và chưa được bạn sử dụng.']);
-                }
+            $startsAt = \Carbon\Carbon::parse($assignment->shift_date->toDateString().' '.$assignment->start_time);
+            $endsAt = \Carbon\Carbon::parse($assignment->shift_date->toDateString().' '.$assignment->end_time);
+            if (now()->lt($startsAt->subMinutes((int) config('cashier_shifts.join_early_minutes', 30)))
+                || now()->gte($endsAt)) {
+                throw ValidationException::withMessages(['assignment_id' => 'Chỉ có thể tham gia gần giờ bắt đầu và trước khi khung ca kết thúc.']);
             }
-            CashierShift::create(['cashier_id' => $request->user()->id, 'cinema_id' => $cinemaId,
-                'shift_assignment_id' => $assignment?->id,
+            CashierShift::create(['cashier_id' => $request->user()->id, 'cinema_id' => $assignedId,
+                'shift_assignment_id' => $assignment->id,
                 'opening_cash' => $data['opening_cash'], 'opened_at' => now()]);
         });
-        return redirect()->route('admin.cashier-shifts.index')->with('success', 'Đã mở ca thu ngân.');
+        return redirect()->route('admin.cashier-shifts.index')->with('success', 'Đã tham gia ca thu ngân.');
     }
 
     public function close(Request $request, CashierShift $shift)
@@ -155,7 +170,8 @@ class CashierShiftController extends Controller
         $cinemaId = $this->authorizeSales($request->user());
         abort_if($cinemaId && (int) $shift->cinema_id !== $cinemaId, 403);
         abort_unless((int) $shift->cashier_id === $request->user()->id
-            || in_array($request->user()->role, ['admin', 'manager'], true), 403);
+            || (in_array($request->user()->role, ['admin', 'manager'], true)
+                && $request->user()->hasAdminPermission('cashier-shifts.manage')), 403);
         $data = $request->validate([
             'closing_cash' => ['required', 'integer', 'min:0', 'max:999999999'],
             'explanation' => ['nullable', 'string', 'max:500'],

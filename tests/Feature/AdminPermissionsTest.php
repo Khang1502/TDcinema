@@ -66,6 +66,26 @@ class AdminPermissionsTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $superAdmin->id, 'role' => 'admin']);
     }
 
+    public function test_user_and_admin_forms_show_password_buttons_and_reject_letters_in_phone(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = User::factory()->create(['role' => 'customer']);
+
+        $this->actingAs($admin)->get(route('admin.users.create', ['admin_only' => 1]))
+            ->assertOk()->assertSee('data-password-toggle="user-password"', false)
+            ->assertSee('data-password-toggle="user-password-confirmation"', false)
+            ->assertSee('inputmode="numeric"', false);
+        $this->get(route('admin.users.edit', $member))->assertOk()
+            ->assertSee('data-password-toggle="user-password"', false)
+            ->assertSee('data-password-toggle="user-password-confirmation"', false);
+
+        $this->post(route('admin.users.store'), [
+            'name' => 'Khách thử', 'email' => 'numeric-test@example.test', 'phone' => 'abc123',
+            'role' => 'customer', 'status' => 'active',
+            'password' => 'password123', 'password_confirmation' => 'password123',
+        ])->assertSessionHasErrors('phone');
+    }
+
     public function test_admin_header_returns_to_customer_site_in_the_current_tab(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
@@ -105,6 +125,7 @@ class AdminPermissionsTest extends TestCase
     {
         $superAdmin = User::factory()->create(['role' => 'admin']);
         $otherAdmin = User::factory()->create(['role' => 'admin', 'name' => 'Admin cũ']);
+        $cinema = Cinema::create(['name' => 'Rạp phân công', 'address' => 'A', 'city' => 'HCM']);
 
         $this->actingAs($superAdmin)
             ->get("/admin/users/{$otherAdmin->id}/edit")
@@ -115,6 +136,7 @@ class AdminPermissionsTest extends TestCase
             'email' => $otherAdmin->email,
             'role' => 'manager',
             'status' => 'active',
+            'cinema_id' => $cinema->id,
         ])->assertRedirect('/admin/users');
 
         $this->assertDatabaseHas('users', [
@@ -161,11 +183,13 @@ class AdminPermissionsTest extends TestCase
     public function test_admin_created_from_permission_page_returns_to_admin_accounts(): void
     {
         $superAdmin = User::factory()->create(['role' => 'admin']);
+        $cinema = Cinema::create(['name' => 'Rạp nhân viên', 'address' => 'A', 'city' => 'HCM']);
 
         $this->actingAs($superAdmin)->post('/admin/users', [
             'name' => 'Nhân viên mới',
             'email' => 'nhanvienmoi@example.com',
             'role' => 'staff',
+            'cinema_id' => $cinema->id,
             'status' => 'active',
             'password' => 'matkhau123',
             'password_confirmation' => 'matkhau123',

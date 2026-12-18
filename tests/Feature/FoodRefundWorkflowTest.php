@@ -29,6 +29,66 @@ class FoodRefundWorkflowTest extends TestCase
         return $food;
     }
 
+    public function test_staff_food_refund_is_listed_until_settlement_then_badge_clears(): void
+    {
+        $food = $this->paidFoodOrder();
+        $staff = User::findOrFail($food->sold_by);
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $food->order->cinema_id]);
+
+        $this->actingAs($staff)->post(route('admin.food-orders.refund-request', $food),
+            ['reason' => 'Khách muốn hủy combo'])->assertSessionHas('success');
+        $refund = RefundRequest::where('food_order_id', $food->id)->firstOrFail();
+        $this->actingAs($manager)->get(route('admin.staff-requests.index'))->assertOk()
+            ->assertSee('Đơn bắp nước #'.$food->id)
+            ->assertSee(route('admin.food-orders.show', $food));
+        $this->getJson(route('admin.staff-requests.summary'))->assertOk()->assertJsonPath('count', 1);
+
+        $this->post(route('admin.food-refunds.approve', $refund))->assertSessionHas('success');
+        $this->get(route('admin.staff-requests.index'))->assertOk()->assertSee('Chờ xác nhận hoàn tiền');
+        $this->post(route('admin.food-refunds.settle', $refund),
+            ['refund_code' => $refund->referenceCode(), 'settlement_reference' => 'FOOD-INBOX-1'])->assertSessionHas('success');
+        $this->getJson(route('admin.staff-requests.summary'))->assertOk()->assertJsonPath('count', 0);
+    }
+
+    public function test_manager_can_reject_food_refund_with_reason_without_cancelling_the_order(): void
+    {
+        $food = $this->paidFoodOrder();
+        $staff = User::findOrFail($food->sold_by);
+        $manager = User::factory()->create(['role' => 'manager', 'cinema_id' => $food->order->cinema_id]);
+
+        $this->actingAs($staff)->post(route('admin.food-orders.refund-request', $food),
+            ['reason' => 'Khách muốn hủy combo'])->assertSessionHas('success');
+        $refund = RefundRequest::where('food_order_id', $food->id)->firstOrFail();
+        $this->post(route('admin.food-refunds.reject', $refund),
+            ['rejection_reason' => 'Chưa đủ căn cứ hoàn'])->assertForbidden();
+        $otherCinema = Cinema::create(['name' => 'Rạp khác khi từ chối', 'address' => '2 Test', 'city' => 'HCM']);
+        $remoteManager = User::factory()->create(['role' => 'manager', 'cinema_id' => $otherCinema->id]);
+        $this->actingAs($remoteManager)->post(route('admin.food-refunds.reject', $refund),
+            ['rejection_reason' => 'Không đúng rạp quản lý'])->assertForbidden();
+
+        $this->actingAs($manager)->get(route('admin.food-orders.show', $food))->assertOk()
+            ->assertSee('Từ chối hoàn tiền');
+        $this->post(route('admin.food-refunds.reject', $refund),
+            ['rejection_reason' => 'x'])->assertSessionHasErrors('rejection_reason');
+        $this->post(route('admin.food-refunds.reject', $refund),
+            ['rejection_reason' => 'Không đáp ứng điều kiện hoàn bắp nước'])->assertSessionHas('success');
+
+        $this->assertSame('rejected', $refund->fresh()->status);
+        $this->assertSame($manager->id, $refund->fresh()->rejected_by);
+        $this->assertSame('completed', $food->fresh()->status);
+        $this->assertSame('paid', $food->paidPayment->fresh()->status);
+        $this->get(route('admin.food-orders.show', $food))->assertOk()
+            ->assertSee('Không đáp ứng điều kiện hoàn bắp nước')
+            ->assertDontSee(route('admin.food-refunds.approve', $refund));
+        $this->getJson(route('admin.staff-requests.summary'))->assertOk()->assertJsonPath('count', 0);
+        $this->post(route('admin.food-refunds.approve', $refund))->assertSessionHasErrors('refund');
+        $this->post(route('admin.food-refunds.reject', $refund),
+            ['rejection_reason' => 'Lý do khác'])->assertSessionHasErrors('refund');
+        $this->actingAs($staff)->post(route('admin.food-orders.refund-request', $food),
+            ['reason' => 'Thử lại yêu cầu hoàn'])->assertSessionHasErrors('refund');
+        $this->assertSame(1, $food->refundRequests()->count());
+    }
+
     public function test_fully_undelivered_food_can_be_requested_approved_and_settled_with_evidence(): void
     {
         $food = $this->paidFoodOrder();
@@ -46,11 +106,19 @@ class FoodRefundWorkflowTest extends TestCase
         $this->post(route('admin.food-refunds.approve', $refund))->assertSessionHas('success');
         $this->assertSame('approved', $refund->fresh()->status);
         $this->assertSame('cancelled', $food->fresh()->status);
+        $this->get(route('admin.food-orders.show', $food))->assertOk()
+            ->assertSee($refund->referenceCode())
+            ->assertSee('Mã giao dịch hoàn do ngân hàng cung cấp');
+        $this->post(route('admin.food-refunds.settle', $refund),
+            ['refund_code' => 'TD-REF-WRONG', 'settlement_reference' => 'BANK-FOOD-123'])
+            ->assertSessionHasErrors('refund_code');
+        $this->assertSame('approved', $refund->fresh()->status);
+        $this->assertNull($refund->fresh()->settled_at);
         $this->assertSame('paid', $food->paidPayment->fresh()->status);
         $this->assertEquals(70000, app(RevenueReportService::class)->build($filters)['summary']['food_revenue']);
         $this->post(route('admin.food-refunds.settle', $refund))->assertSessionHasErrors('settlement_reference');
         $this->post(route('admin.food-refunds.settle', $refund),
-            ['settlement_reference' => 'BANK-FOOD-123'])->assertSessionHas('success');
+            ['refund_code' => $refund->referenceCode(), 'settlement_reference' => 'BANK-FOOD-123'])->assertSessionHas('success');
         $this->assertSame('succeeded', $refund->fresh()->status);
         $this->assertSame('BANK-FOOD-123', $refund->fresh()->settlement_reference);
         $this->assertNull($food->fresh()->fulfilled_at);
@@ -109,7 +177,7 @@ class FoodRefundWorkflowTest extends TestCase
         $this->assertEquals(70000, $refund->amount);
         $this->post(route('admin.food-refunds.approve', $refund))->assertSessionHas('success');
         $this->post(route('admin.food-refunds.settle', $refund),
-            ['settlement_reference' => 'BANK-FOOD-SHARE'])->assertSessionHas('success');
+            ['refund_code' => $refund->referenceCode(), 'settlement_reference' => 'BANK-FOOD-SHARE'])->assertSessionHas('success');
         $this->assertSame('succeeded', $refund->fresh()->status);
         $this->assertSame('cancelled', $food->fresh()->status);
         $this->assertSame('confirmed', $ticket->fresh()->status);
@@ -171,16 +239,27 @@ class FoodRefundWorkflowTest extends TestCase
         $refund = RefundRequest::where('food_order_id', $food->id)->firstOrFail();
         $this->post(route('admin.food-refunds.approve', $refund))->assertSessionHas('success');
         $this->post(route('admin.food-refunds.settle', $refund),
-            ['settlement_reference' => 'CASH-FOOD-1'])->assertSessionHasErrors('shift');
+            ['cash_handed_over' => '1'])->assertForbidden();
         $this->assertSame('approved', $refund->fresh()->status);
 
-        $shift = CashierShift::create(['cashier_id' => $manager->id,
+        $staff = User::findOrFail($food->sold_by);
+        $this->actingAs($staff)->get(route('admin.cashier-shifts.index'))->assertOk()
+            ->assertSee('Hoàn tiền mặt cần chi')->assertSee('Đơn bắp nước #'.$food->id)
+            ->assertSee(route('admin.food-orders.show', $food));
+        $this->actingAs($staff)->post(route('admin.food-refunds.settle', $refund))->assertSessionHasErrors('shift');
+        $shift = CashierShift::create(['cashier_id' => $staff->id,
             'cinema_id' => $food->order->cinema_id, 'opening_cash' => 100000,
             'opened_at' => now()]);
         $food->order->update(['cashier_shift_id' => $shift->id]);
         $this->post(route('admin.food-refunds.settle', $refund),
-            ['settlement_reference' => 'CASH-FOOD-1'])->assertSessionHas('success');
+            [])->assertSessionHasErrors('cash_handed_over');
+        $this->post(route('admin.food-refunds.settle', $refund),
+            ['cash_handed_over' => '1'])->assertRedirect(route('admin.refunds.receipt', $refund))->assertSessionHas('success');
         $this->assertSame($shift->id, $refund->fresh()->cashier_shift_id);
+        $receiptCode = \App\Support\CashRefundReceipt::reference($refund->id, $refund->fresh()->settled_at);
+        $this->assertSame($receiptCode, $refund->fresh()->settlement_reference);
+        $this->get(route('admin.refunds.receipt', $refund))->assertOk()
+            ->assertSee($receiptCode)->assertSee('70.000 đ')->assertSee('Combo hoàn');
         $this->assertSame(10000000, $shift->expectedCashCents());
     }
 

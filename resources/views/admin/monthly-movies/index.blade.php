@@ -26,7 +26,7 @@
         <form class="monthly-settings-form" method="POST" action="{{ route('admin.monthly-movies.settings') }}">
             @csrf @method('PUT')
             <label>Điểm đánh giá tối thiểu <input type="number" name="min_rating" min="0.1" max="5" step="0.1" value="{{ old('min_rating', $settings->min_rating) }}" required><small>Thang điểm 0–5, mặc định từ 4.0.</small></label>
-            <label>Lượt đánh giá tối thiểu <input type="number" name="min_reviews" min="0" max="1000000" step="1" value="{{ old('min_reviews', $settings->min_reviews) }}" required><small>Đặt 0 để vẫn dùng điểm của phim chưa có số lượt đánh giá.</small></label>
+            <label>Lượt đánh giá tối thiểu <input type="number" name="min_reviews" min="1" max="1000000" step="1" value="{{ old('min_reviews', max(1, $settings->min_reviews)) }}" required><small>Phim cần ít nhất một lượt đánh giá để xuất hiện trong danh sách.</small></label>
             <button class="monthly-button primary" type="submit">Lưu tiêu chí</button>
         </form>
     </section>

@@ -90,7 +90,7 @@ class MovieController extends Controller
         $showtimes = Showtime::with(['room.cinema'])
             ->whereHas('movie', fn ($q) => $q->where('status', 'now_showing'))
             ->where('movie_id', $movie->id)
-            ->whereBetween('start_time', [$today, $endDay])
+            ->whereBetween('start_time', [now(), $endDay])
             ->where(function ($statusQuery) {
                 $statusQuery->where('status', 'active')
                     ->orWhere('status', 1)
@@ -156,7 +156,7 @@ class MovieController extends Controller
             ->where('id', '!=', $movie->id)
             ->when($selectedCinema, function ($movieQuery) use ($selectedCinema, $today, $endDay) {
                 $movieQuery->whereHas('showtimes', function ($showtimeQuery) use ($selectedCinema, $today, $endDay) {
-                    $showtimeQuery->whereBetween('start_time', [$today, $endDay])
+                    $showtimeQuery->whereBetween('start_time', [now(), $endDay])
                         ->whereHas('room', fn ($roomQuery) => $roomQuery->where('cinema_id', $selectedCinema->id));
                 });
             })

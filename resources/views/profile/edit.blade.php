@@ -56,7 +56,7 @@
                             </div>
                             <div class="form-group">
                                 <label>Số điện thoại</label>
-                                <input type="text" name="phone" value="{{ old('phone', $user->phone) }}" placeholder="Nhập số điện thoại">
+                                <input type="tel" name="phone" value="{{ old('phone', $user->phone) }}" inputmode="numeric" pattern="[0-9]*" maxlength="20" autocomplete="tel" placeholder="Nhập số điện thoại">
                                 <x-input-error class="mt-1 text-red-500 text-xs" :messages="$errors->get('phone')" />
                             </div>
                         </div>

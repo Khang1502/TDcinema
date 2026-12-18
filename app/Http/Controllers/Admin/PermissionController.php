@@ -49,7 +49,8 @@ class PermissionController extends Controller
             $permissions = null;
             if ($data['role'] !== 'admin' && $request->has('permissions')) {
                 $permissions = collect($data['permissions'] ?? [])
-                    ->reject(fn (string $permission) => in_array($permission, ['permissions.manage', 'users.manage'], true))
+                    ->reject(fn (string $permission) => in_array($permission, ['permissions.manage', 'users.manage'], true)
+                        || ($data['role'] === 'staff' && $permission === 'cashier-shifts.open'))
                     ->unique()->values()->all();
             }
 

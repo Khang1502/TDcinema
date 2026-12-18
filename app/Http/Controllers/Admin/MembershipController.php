@@ -80,9 +80,10 @@ class MembershipController extends Controller
     public function settings(): View { return view('admin.membership.settings', ['settings'=>$this->membership->settings()]); }
     public function saveSettings(Request $request): RedirectResponse
     {
-        $data = $request->validate(['name'=>['required','string','max:80'],'title'=>['required','string','max:160'],
+        $data = $request->validate(['name'=>['required','string','max:80', new \App\Rules\StartsWithLetterOrNumber()],'title'=>['required','string','max:160', new \App\Rules\StartsWithLetterOrNumber()],
             'subtitle'=>['nullable','string','max:500'],'earn_unit'=>['required','integer','min:1','max:100000000'],
-            'is_enabled'=>['required','boolean'],'terms'=>['required','string','max:5000']]);
+            'is_enabled'=>['required','boolean'],'terms'=>['required','string','max:5000'],
+            'redemption_enabled'=>['sometimes','required','boolean'],'redeem_value_vnd'=>['sometimes','required','integer','between:1,100000']]);
         MembershipSetting::updateOrCreate(['id'=>1], $data);
         $this->membership->refresh();
         return back()->with('success','Đã lưu nội dung và quy tắc chương trình thành viên.');
@@ -119,7 +120,7 @@ class MembershipController extends Controller
 
     private function levelData(Request $request, ?MembershipLevel $level = null): array
     {
-        $data = $request->validate(['name'=>['required','string','max:50'],
+        $data = $request->validate(['name'=>['required','string','max:50', new \App\Rules\StartsWithLetterOrNumber()],
             'min_points'=>['required','integer','min:0','max:100000000',Rule::unique('membership_levels','min_points')->ignore($level?->id)],
             'discount_percent'=>['required','integer','between:0,100'], 'description'=>['nullable','string','max:500'],
             'benefits_text'=>['nullable','string','max:2000'],'color'=>['required',Rule::in(array_keys(MembershipLevel::COLORS))], 'is_active'=>['required','boolean']]);
