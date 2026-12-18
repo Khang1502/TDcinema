@@ -84,7 +84,7 @@ class ShowtimeCancellationService
                         || $ticketPayments->isNotEmpty();
                     if ($food->status === 'completed' && $food->fulfilled_at === null && $foodPaid) {
                         $result['issues'] += $this->issue($showtimeId, $ticket->id, 'food_refund',
-                            'Đơn bắp nước đi kèm chưa giao đủ; cần quyết định hoàn riêng và kiểm tra tồn kho.', $food->id);
+                            'Đơn bắp nước đi kèm chưa giao đủ; cần quyết định hoàn riêng.', $food->id);
                     }
                 }
 

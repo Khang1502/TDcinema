@@ -17,13 +17,12 @@ class FoodOrderItem extends Model
         'price',
         'product_name',
         'components_snapshot',
-        'recipe_snapshot',
         'unit_cost_price',
     ];
 
     protected function casts(): array
     {
-        return ['fulfilled_quantity' => 'integer', 'fulfilled_at' => 'datetime', 'components_snapshot' => 'array', 'recipe_snapshot' => 'array', 'unit_cost_price' => 'decimal:2'];
+        return ['fulfilled_quantity' => 'integer', 'fulfilled_at' => 'datetime', 'components_snapshot' => 'array', 'unit_cost_price' => 'decimal:2'];
     }
 
     public function remainingQuantity(): int

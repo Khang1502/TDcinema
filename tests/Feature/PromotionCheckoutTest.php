@@ -170,32 +170,15 @@ class PromotionCheckoutTest extends TestCase
         $this->assertSame(2400000, $snapshots->sum('discount_cents'));
     }
 
-    public function test_online_combo_checkout_rolls_back_when_tracked_stock_is_empty(): void
+    public function test_online_combo_checkout_preserves_unit_cost_snapshot(): void
     {
         $showtime = $this->booking();
-        $sku = \App\Models\InventoryItem::create(['name' => 'Nước online', 'unit' => 'piece', 'active' => true]);
-        $combo = FoodItem::create(['name' => 'Combo online có tồn', 'price' => 20000, 'status' => 'available']);
+        $combo = FoodItem::create(['name' => 'Combo online', 'price' => 20000, 'status' => 'available']);
         $combo->forceFill(['cost_price' => '7000.75'])->save();
-        \App\Models\FoodRecipeIngredient::create([
-            'food_item_id' => $combo->id, 'inventory_item_id' => $sku->id, 'quantity_milli' => 1000,
-        ]);
-        $combo->forceFill(['inventory_recipe_verified_at' => now()])->save();
-        $this->get(route('booking.combo', $showtime))->assertOk()
-            ->assertSee('Sản phẩm này đã hết hàng tại rạp này.');
-        $this->get(route('booking.payment', ['showtime' => $showtime, 'items' => [$combo->id => 1]]))
-            ->assertRedirect(route('booking.combo', $showtime))->assertSessionHas('error');
-        $this->assertDatabaseCount('orders', 0);
-        $this->assertDatabaseCount('tickets', 0);
-        $this->assertDatabaseMissing('inventory_movements', ['type' => 'sale']);
-
-        app(\App\Services\InventoryService::class)->move(
-            $showtime->room->cinema_id, $sku->id, 1000, 'receipt',
-            'qa-online-stock-1', auth()->id(), 'Nhập nước');
+        $this->get(route('booking.combo', $showtime))->assertOk()->assertSee('Combo online');
         $this->get(route('booking.payment', ['showtime' => $showtime, 'items' => [$combo->id => 1]]))->assertOk();
         $redirect = $this->post(route('booking.payment.process', $showtime), ['payment_method' => 'onepay']);
         $this->get($redirect->headers->get('Location'))->assertViewHas('success', true);
-        $this->assertSame(0, \App\Models\CinemaStock::sole()->quantity_milli);
-        $this->assertSame(1000, FoodOrder::sole()->items()->firstOrFail()->recipe_snapshot[0]['total_milli']);
         $this->assertSame('7000.75', FoodOrder::sole()->items()->firstOrFail()->unit_cost_price);
     }
     public function test_online_combo_price_is_rechecked_at_checkout_commit(): void

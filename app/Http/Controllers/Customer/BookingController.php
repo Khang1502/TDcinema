@@ -9,7 +9,6 @@ use App\Models\Showtime;
 use App\Models\Ticket;
 use App\Services\BookingService;
 use App\Services\BookingHoldService;
-use App\Services\InventoryAvailabilityService;
 use App\Services\TicketPricingService;
 use Carbon\Carbon;
 use Illuminate\Contracts\View\View as ViewContract;
@@ -161,9 +160,6 @@ class BookingController extends Controller
             ->where('is_hidden', false)
             ->orderBy('created_at', 'desc')
             ->get();
-        $foodStockLimits = app(InventoryAvailabilityService::class)
-            ->limitsForCinema((int) $showtime->room->cinema_id, $combos->pluck('id'));
-
         $hold = $this->bookingHoldService->active($showtime->id);
         $selectedSeats = collect($hold['seats'] ?? []);
 
@@ -176,7 +172,6 @@ class BookingController extends Controller
         return view('frontend.booking.combo', [
             'showtime'      => $showtime,
             'combos'        => $combos,
-            'foodStockLimits' => $foodStockLimits,
             'holdExpiresAt' => $hold['expires_at'] ?? null,
             'selectedSeats' => $selectedSeats,
             'ticketTotal' => $this->bookingService->calculateTicketTotal($showtime, $selectedSeats, auth()->user()),

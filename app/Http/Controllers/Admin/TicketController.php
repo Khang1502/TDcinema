@@ -30,8 +30,6 @@ use App\Services\MembershipService;
 use App\Services\PromotionService;
 use App\Services\TicketExpiryService;
 use App\Services\TicketPricingService;
-use App\Services\InventoryService;
-use App\Services\InventoryAvailabilityService;
 use App\Services\PaymentAllocationService;
 use App\Support\AssignedCinema;
 use App\Support\CounterSaleShift;
@@ -230,16 +228,12 @@ class TicketController extends Controller
         $hasShiftAtPreviousCinema = $assignedCinemaId !== null && ! $activeShift
             && CashierShift::where('cashier_id', $request->user()->id)->where('active_claim', 1)->exists();
         $products = FoodItem::where('is_hidden', false)->orderBy('name')->get();
-        $stockCinemaId = (int) ($selectedShowtime?->room?->cinema_id ?? $activeShift?->cinema_id ?? $assignedCinemaId ?? 0);
-        $foodStockLimits = app(InventoryAvailabilityService::class)
-            ->limitsForCinema($stockCinemaId, $products->pluck('id'));
 
         return view('admin.tickets.create', [
             'movies'       => $movies,
             'seats'        => $seats,
             'seatPrices' => $seatPrices,
             'products'     => $products,
-            'foodStockLimits' => $foodStockLimits,
             'selectedCustomer' => $selectedCustomer,
             'prefillSeat'  => $selectedSeatId,
             'selectedShowtime' => $selectedShowtime,
@@ -524,8 +518,6 @@ class TicketController extends Controller
                 'cash_change' => $recordedMethod === 'cash' ? round((int) $data['cash_received'] - $amountDue, 2) : null,
                 'paid_at' => now(),
             ]);
-            $recipeSnapshots = app(InventoryService::class)->consumeForOrder(
-                $showtime->room->cinema_id, $sale->id, $quantities->all(), $request->user()->id);
             $tickets = collect();
             $remaining = $net;
             foreach ($seats as $index => $seat) {
@@ -555,7 +547,6 @@ class TicketController extends Controller
                 foreach ($quantities as $id => $quantity) {
                     $foodOrder->items()->create(['food_item_id' => $id, 'quantity' => (int) $quantity, 'price' => (int) round((float) $products[$id]->price),
                         'product_name' => $products[$id]->name, 'components_snapshot' => \App\Support\FoodComponents::snapshot($products[$id]),
-                        'recipe_snapshot' => $recipeSnapshots[$id] ?? null,
                         'unit_cost_price' => $products[$id]->cost_price]);
                 }
                 Payment::create(['order_id' => $sale->id, 'food_order_id' => $foodOrder->id, 'amount' => $foodNet,

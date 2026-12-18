@@ -24,8 +24,7 @@ class OnlineOrderFinalizer
         private readonly BookingHoldService $holds,
         private readonly TicketPricingService $pricing,
         private readonly PromotionService $promotions,
-        private readonly MembershipService $membership,
-        private readonly InventoryService $inventory
+        private readonly MembershipService $membership
     ) {}
 
     /** Create the order exactly once after the caller has independently verified payment. */
@@ -144,9 +143,6 @@ class OnlineOrderFinalizer
                 'source' => 'online', 'status' => 'paid',
                 'total_amount' => $quote['amount_due'], 'paid_at' => now(),
             ]);
-            $recipeSnapshots = $this->inventory->consumeForOrder(
-                $showtime->room->cinema_id, $order->id, $quantities->all(), null);
-
             $tickets = [];
             $paidAmount = 0.0;
             foreach ($seatCodes as $code) {
@@ -209,7 +205,6 @@ class OnlineOrderFinalizer
                         'price' => (float) $product->price,
                         'product_name' => $product->name,
                         'components_snapshot' => FoodComponents::snapshot($product),
-                        'recipe_snapshot' => $recipeSnapshots[$id] ?? null,
                         'unit_cost_price' => $product->cost_price,
                     ]);
                 }

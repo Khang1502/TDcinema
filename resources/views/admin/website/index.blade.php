@@ -34,7 +34,7 @@ $groups = [
     'Ưu đãi & dịch vụ' => [
         ['promotions.manage','admin.promotions.index',[],'Khuyến mãi','Mã, mức giảm, ảnh, thời hạn và lượt sử dụng.', 'tags'],
         ['promotions.manage','admin.promotions.display',[],'Banner khuyến mãi','Kiểu hiển thị, tự chạy ngang và thời gian chuyển.','image'],
-        ['foods.manage','admin.foods.index',[],'Đồ ăn & thức uống','Sản phẩm, combo, giá bán, ảnh và tồn kho.','bag'],
+        ['foods.manage','admin.foods.index',[],'Đồ ăn & thức uống','Sản phẩm, combo, giá bán và ảnh.','bag'],
         ['membership.manage','admin.membership.index',[],'Cấp bậc & quyền lợi','Hạng, mốc Stars, mức giảm và quyền lợi thành viên.', 'crown'],
         ['membership.manage','admin.membership.settings',[],'Chương trình thành viên','Quy tắc tích Stars, nội dung và chính sách.','settings'],
         ['gifts.manage','admin.gifts.index',[],'Quà tặng thành viên','Quà dạng voucher, ảnh, điều kiện Stars, hạn dùng và số lượt.','gift'],

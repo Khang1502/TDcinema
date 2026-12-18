@@ -14,13 +14,6 @@ class AdminNavigationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_retired_inventory_admin_page_is_not_routable(): void
-    {
-        $this->assertFalse(Route::has('admin.inventory.index'));
-        $this->actingAs(User::factory()->create(['role' => 'admin']))
-            ->get('/admin/inventory')->assertNotFound();
-    }
-
     public function test_admin_pages_keep_exactly_one_parent_menu_selected(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']));

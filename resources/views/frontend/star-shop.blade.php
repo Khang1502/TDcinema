@@ -64,7 +64,7 @@
                 @forelse($products as $product)
                     @php
                         $image = $productImage($product);
-                        $saleStatus = $product->saleStatus(($stockAvailableAnywhere[$product->id] ?? false) ? 1 : 0);
+                        $saleStatus = $product->saleStatus();
                     @endphp
                     <article @class(['shop-card', 'shop-card--sold-out' => $saleStatus === 'out_of_stock', 'shop-card--paused' => $saleStatus === 'unavailable'])>
                         <div class="shop-card__media {{ $image ? '' : 'is-fallback' }}">

@@ -6,9 +6,6 @@
  */
 
 use App\Models\Cinema;
-use App\Models\CinemaStock;
-use App\Models\InventoryItem;
-use App\Models\InventoryMovement;
 use App\Models\Movie;
 use App\Models\Promotion;
 use App\Models\Room;
@@ -16,7 +13,6 @@ use App\Models\Seat;
 use App\Models\Showtime;
 use App\Models\Ticket;
 use App\Models\User;
-use App\Services\InventoryService;
 use App\Services\PromotionService;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\QueryException;
@@ -47,10 +43,7 @@ if (($argv[1] ?? '') === 'worker') {
     $started = microtime(true);
     try {
         $act = function () use ($kind, $first, $second, $eventKey): void {
-            if ($kind === 'inventory') {
-                app(InventoryService::class)->move($first, $second, -1000,
-                    'sale', $eventKey, null, 'QA race stock');
-            } elseif ($kind === 'promotion') {
+            if ($kind === 'promotion') {
                 app(PromotionService::class)->consume(Promotion::findOrFail($first), 10000);
             } elseif ($kind === 'ticket') {
                 Ticket::create([
@@ -74,10 +67,7 @@ if (($argv[1] ?? '') === 'worker') {
 
                     return;
                 }
-                $row = $kind === 'inventory'
-                    ? DB::table('cinema_stocks')->where('cinema_id', $first)
-                        ->where('inventory_item_id', $second)->lockForUpdate()->first()
-                    : DB::table('promotions')->where('id', $first)->lockForUpdate()->first();
+                $row = DB::table('promotions')->where('id', $first)->lockForUpdate()->first();
                 if (! $row) {
                     throw new RuntimeException('QA fixture disappeared.');
                 }
@@ -157,15 +147,6 @@ function runRace(string $kind, int $first, int $second, string $token): array
 try {
     $token = substr(str_replace('-', '', (string) \Illuminate\Support\Str::uuid()), 0, 16);
     $cinema = Cinema::create(['name' => 'QA race '.$token, 'address' => 'QA only', 'city' => 'QA']);
-    $item = InventoryItem::create(['name' => 'QA race SKU '.$token, 'unit' => 'piece', 'active' => true]);
-    app(InventoryService::class)->move($cinema->id, $item->id, 1000,
-        'receipt', 'qa-race-'.$token.'-opening', null, 'QA opening stock');
-    $inventoryRace = runRace('inventory', $cinema->id, $item->id, $token);
-    if ((int) CinemaStock::where('cinema_id', $cinema->id)->where('inventory_item_id', $item->id)->value('quantity_milli') !== 0
-        || InventoryMovement::where('cinema_id', $cinema->id)->where('inventory_item_id', $item->id)->count() !== 2) {
-        throw new RuntimeException('QA inventory final balance or ledger is incorrect.');
-    }
-
     $promotion = Promotion::create([
         'name' => 'QA race '.$token, 'code' => 'QARACE'.strtoupper($token),
         'type' => 'fixed', 'value' => 10000, 'start_date' => now()->subDay()->toDateString(),
@@ -193,9 +174,9 @@ try {
 
     echo json_encode([
         'database' => $database, 'cinema_id' => $cinema->id,
-        'inventory_item_id' => $item->id, 'promotion_id' => $promotion->id,
+        'promotion_id' => $promotion->id,
         'showtime_id' => $showtime->id, 'seat_id' => $seat->id,
-        'inventory' => $inventoryRace, 'promotion' => $promotionRace, 'ticket' => $ticketRace,
+        'promotion' => $promotionRace, 'ticket' => $ticketRace,
     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES).PHP_EOL;
     exit(0);
 } catch (Throwable $error) {

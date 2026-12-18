@@ -712,59 +712,35 @@ class CounterSalesTest extends TestCase
             ->assertSee('Tiền thối')->assertSee('15.000 đ');
     }
 
-    public function test_counter_ticket_and_combo_sale_rolls_back_when_tracked_food_is_out_of_stock(): void
+    public function test_counter_ticket_and_combo_sale_preserves_unit_cost_snapshot(): void
     {
         [$show, $seats] = $this->show();
         $staff = $this->staff();
         $this->actingAs($staff);
-        $sku = \App\Models\InventoryItem::create(['name' => 'Bắp định lượng', 'unit' => 'gram', 'active' => true]);
-        $combo = FoodItem::create(['name' => 'Combo có theo dõi kho', 'price' => 20000, 'status' => 'available']);
+        $combo = FoodItem::create(['name' => 'Combo bán tại quầy', 'price' => 20000, 'status' => 'available']);
         $combo->forceFill(['cost_price' => '12000.50'])->save();
-        \App\Models\FoodRecipeIngredient::create([
-            'food_item_id' => $combo->id, 'inventory_item_id' => $sku->id, 'quantity_milli' => 1000,
-        ]);
-        $combo->forceFill(['inventory_recipe_verified_at' => now()])->save();
         $form = ['showtime_id' => $show->id, 'seat_ids' => [$seats[0]->id],
             'sale_token' => (string) Str::uuid(), 'payment_method' => 'cash',
             'items' => [$combo->id => 1]];
-        $this->postCounterTicket($form)->assertSessionHasErrors('quantity');
-        $this->assertDatabaseCount('orders', 0);
-        $this->assertDatabaseCount('tickets', 0);
-
-        app(\App\Services\InventoryService::class)->move(
-            $staff->cinema_id, $sku->id, 1000, 'receipt', 'qa-ticket-stock-1', $staff->id, 'Nhập bắp');
         $this->postCounterTicket($form)->assertRedirect();
         $this->assertDatabaseCount('orders', 1);
-        $this->assertSame(0, \App\Models\CinemaStock::sole()->quantity_milli);
-        $this->assertSame(1000, FoodOrder::sole()->items()->firstOrFail()->recipe_snapshot[0]['total_milli']);
         $this->assertSame('12000.50', FoodOrder::sole()->items()->firstOrFail()->unit_cost_price);
         $combo->forceFill(['cost_price' => '14000.00'])->save();
         $this->assertSame('12000.50', FoodOrder::sole()->items()->firstOrFail()->unit_cost_price);
     }
-    public function test_standalone_food_sale_cannot_exceed_tracked_cinema_stock(): void
+    public function test_standalone_food_sale_respects_product_status(): void
     {
         $staff = $this->staff();
         $this->actingAs($staff);
-        $sku = \App\Models\InventoryItem::create(['name' => 'Ly nước', 'unit' => 'piece', 'active' => true]);
-        $drink = FoodItem::create(['name' => 'Nước có theo dõi kho', 'price' => 20000, 'status' => 'available']);
+        $drink = FoodItem::create(['name' => 'Nước tại quầy', 'price' => 20000, 'status' => 'out_of_stock']);
         $drink->forceFill(['cost_price' => '5000.25'])->save();
-        \App\Models\FoodRecipeIngredient::create([
-            'food_item_id' => $drink->id, 'inventory_item_id' => $sku->id, 'quantity_milli' => 1000,
-        ]);
-        $drink->forceFill(['inventory_recipe_verified_at' => now()])->save();
-        app(\App\Services\InventoryService::class)->move(
-            $staff->cinema_id, $sku->id, 1000, 'receipt', 'qa-counter-stock-1', $staff->id, 'Nhập một ly');
-
         $this->postCounterFood(['sale_token' => (string) Str::uuid(),
-            'items' => [$drink->id => 2]])->assertSessionHasErrors('quantity');
+            'items' => [$drink->id => 1]])->assertSessionHasErrors('items');
         $this->assertDatabaseCount('orders', 0);
-        $this->assertSame(1000, \App\Models\CinemaStock::sole()->quantity_milli);
-
+        $drink->update(['status' => 'available']);
         $this->postCounterFood(['sale_token' => (string) Str::uuid(),
             'items' => [$drink->id => 1]])->assertRedirect();
         $this->assertDatabaseCount('orders', 1);
-        $this->assertSame(0, \App\Models\CinemaStock::sole()->quantity_milli);
-        $this->assertSame(1000, FoodOrder::sole()->items()->firstOrFail()->recipe_snapshot[0]['total_milli']);
         $this->assertSame('5000.25', FoodOrder::sole()->items()->firstOrFail()->unit_cost_price);
     }
     public function test_standalone_food_sale_preserves_fractional_prices_and_exact_change(): void

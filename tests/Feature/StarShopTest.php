@@ -4,9 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\FoodItem;
 use App\Models\Cinema;
-use App\Models\FoodRecipeIngredient;
-use App\Models\InventoryItem;
-use App\Services\InventoryService;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -48,24 +45,6 @@ class StarShopTest extends TestCase
             ->get('/star-shop')
             ->assertOk()
             ->assertSee('Star Shop');
-    }
-
-    public function test_catalog_marks_a_tracked_product_unavailable_until_a_cinema_has_stock(): void
-    {
-        $cinema = Cinema::create(['name' => 'Rạp thử kho', 'address' => 'A', 'city' => 'HCM', 'status' => 'active']);
-        $ingredient = InventoryItem::create(['name' => 'Ly thử kho', 'unit' => 'piece', 'active' => true]);
-        $product = FoodItem::create(['name' => 'Combo thử tồn', 'price' => 25000, 'status' => 'available']);
-        FoodRecipeIngredient::create(['food_item_id' => $product->id,
-            'inventory_item_id' => $ingredient->id, 'quantity_milli' => 1000]);
-        $product->forceFill(['inventory_recipe_verified_at' => now()])->save();
-
-        $this->get('/star-shop')->assertOk()->assertSee('Sản phẩm này đã hết hàng.')
-            ->assertDontSee('Chọn phim để mua Combo thử tồn');
-
-        app(InventoryService::class)->setCount($cinema->id, $ingredient->id, 150000,
-            'qa-star-shop-stock', null, 'Kiểm thử tồn');
-        $this->get('/star-shop')->assertOk()->assertSee('Còn hàng')
-            ->assertSee('Chọn phim để mua Combo thử tồn');
     }
 
     public function test_admin_can_hide_a_paused_product_and_show_it_again(): void

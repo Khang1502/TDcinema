@@ -219,7 +219,7 @@
             @if($products->isNotEmpty())
                 <div class="counter-food-grid">
                     @foreach($products as $product)
-                        @php $stockLimit = $foodStockLimits[$product->id] ?? 0; $saleStatus = $product->saleStatus($stockLimit); $canSell = $saleStatus === 'available'; @endphp
+                        @php $saleStatus = $product->saleStatus(); $canSell = $saleStatus === 'available'; @endphp
                         <div @class(['counter-food-card', 'counter-food-card--sold-out' => $saleStatus === 'out_of_stock', 'counter-food-card--paused' => $saleStatus === 'unavailable'])>
                             @if($product->imageUrl())
                                 <img src="{{ $product->imageUrl() }}" alt="" loading="lazy">
@@ -227,14 +227,14 @@
                             <div class="counter-food-card__body">
                                 <strong>{{ $product->name }}</strong>
                                 <span data-food-unit-price>{{ number_format($product->price, 0, ',', '.') }}đ / phần</span>
-                                @if($saleStatus === 'out_of_stock')<span class="counter-food-card__stock-empty">Sản phẩm này đã hết hàng{{ $product->status === 'available' ? ' tại rạp đang trực' : '' }}.</span>
+                                @if($saleStatus === 'out_of_stock')<span class="counter-food-card__stock-empty">Sản phẩm này đã hết hàng.</span>
                                 @elseif($saleStatus === 'unavailable')<span class="counter-food-card__paused">Sản phẩm này đã tạm ngưng bán.</span>
                                 @else <span class="counter-food-card__available">Còn hàng</span> @endif
                                 <label for="counter-food-{{ $product->id }}">Số lượng</label>
                                 <div class="quantity-stepper" data-quantity-stepper>
                                     <button type="button" data-quantity-adjust="-1" aria-label="Giảm số lượng {{ $product->name }}">−</button>
-                                    <input id="counter-food-{{ $product->id }}" type="number" inputmode="numeric" min="0" max="{{ $canSell ? $stockLimit : 0 }}" @disabled(!$canSell)
-                                        name="items[{{ $product->id }}]" value="{{ $canSell ? min($stockLimit, (int) old('items.'.$product->id, 0)) : 0 }}"
+                                    <input id="counter-food-{{ $product->id }}" type="number" inputmode="numeric" min="0" max="{{ $canSell ? config('booking_limits.quantity_per_food_item') : 0 }}" @disabled(!$canSell)
+                                        name="items[{{ $product->id }}]" value="{{ $canSell ? min((int) config('booking_limits.quantity_per_food_item'), (int) old('items.'.$product->id, 0)) : 0 }}"
                                         data-food-quantity data-price="{{ (int) round((float) $product->price) }}"
                                         data-price-cents="{{ \App\Support\MoneyAmount::toCents((string) $product->price) }}">
                                     <button type="button" data-quantity-adjust="1" aria-label="Tăng số lượng {{ $product->name }}">+</button>

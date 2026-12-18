@@ -18,8 +18,6 @@ use App\Support\CounterSaleShift;
 use App\Support\FoodComponents;
 use App\Support\FoodPickupQr;
 use App\Support\MoneyAmount;
-use App\Services\InventoryService;
-use App\Services\InventoryAvailabilityService;
 use App\Services\MembershipService;
 use App\Services\PromotionService;
 use App\Support\OrderPublicCode;
@@ -157,11 +155,8 @@ class CounterFoodOrderController extends Controller
             && CashierShift::where('cashier_id', $request->user()->id)->where('active_claim', 1)->exists();
         $products = FoodItem::when(! $request->user()->hasAdminPermission('foods.manage'), fn ($query) => $query->where('is_hidden', false))
             ->orderBy('name')->get();
-        $foodStockLimits = app(InventoryAvailabilityService::class)
-            ->limitsForCinema((int) ($activeShift?->cinema_id ?? $assignedCinemaId ?? 0), $products->pluck('id'));
         return view('admin.food-orders.create', [
             'products' => $products,
-            'foodStockLimits' => $foodStockLimits,
             'saleToken' => old('sale_token', (string) Str::uuid()),
             'activeShift' => $activeShift,
             'operatingShiftId' => $request->filled('shift_id') ? $activeShift?->id : null,
@@ -277,13 +272,10 @@ class CounterFoodOrderController extends Controller
             $order = FoodOrder::create(['order_id' => $sale->id, 'user_id' => $customer?->id, 'ticket_id' => null,
                 'sold_by' => $request->user()->id, 'sale_token' => $data['sale_token'],
                 'total_price' => $total, 'pickup_code' => $sale->qr_token, 'status' => 'completed']);
-            $recipeSnapshots = app(InventoryService::class)->consumeForOrder(
-                $shift->cinema_id, $sale->id, $quantities->all(), $request->user()->id);
             foreach ($quantities as $id => $quantity) {
                 $order->items()->create(['food_item_id' => $id, 'quantity' => (int) $quantity,
                     'price' => MoneyAmount::fromCents(MoneyAmount::toCents((string) $products[$id]->price)),
                     'product_name' => $products[$id]->name, 'components_snapshot' => FoodComponents::snapshot($products[$id]),
-                    'recipe_snapshot' => $recipeSnapshots[$id] ?? null,
                     'unit_cost_price' => $products[$id]->cost_price]);
             }
             Payment::create(['order_id' => $sale->id, 'food_order_id' => $order->id, 'amount' => $total,

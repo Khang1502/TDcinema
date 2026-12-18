@@ -28,8 +28,7 @@
         <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             @forelse($products as $product)
                 @php
-                    $stockLimit = $foodStockLimits[$product->id] ?? 0;
-                    $saleStatus = $product->saleStatus($stockLimit);
+                    $saleStatus = $product->saleStatus();
                     $canSell = $saleStatus === 'available';
                 @endphp
                 <div @class(['rounded-xl border bg-[#111a2f] p-4 space-y-3', 'border-slate-700' => $canSell, 'border-rose-500/60 bg-rose-950/20' => $saleStatus === 'out_of_stock', 'border-amber-500/60 bg-amber-950/20' => $saleStatus === 'unavailable'])>
@@ -39,14 +38,14 @@
                     </div>
                     <p @class(['text-sm font-semibold', 'text-emerald-300' => $canSell, 'text-rose-300' => $saleStatus === 'out_of_stock', 'text-amber-300' => $saleStatus === 'unavailable']) role="status">
                         @if($canSell) Còn hàng
-                        @elseif($saleStatus === 'out_of_stock') Sản phẩm này đã hết hàng{{ $product->status === 'available' ? ' tại rạp đang trực' : '' }}.
+                        @elseif($saleStatus === 'out_of_stock') Sản phẩm này đã hết hàng.
                         @else Sản phẩm này đã tạm ngưng bán. @endif
                     </p>
                     @if($product->is_hidden)<p class="rounded-lg bg-amber-900/50 px-3 py-2 text-sm font-bold text-amber-200">Đang ẩn khỏi trang bán</p>@endif
                     <label class="block text-sm" for="qty-{{ $product->id }}">Số lượng</label>
                     <div class="quantity-stepper" data-quantity-stepper>
                         <button type="button" data-quantity-adjust="-1" aria-label="Giảm số lượng {{ $product->name }}">−</button>
-                        <input id="qty-{{ $product->id }}" type="number" inputmode="numeric" min="0" max="{{ $canSell ? $stockLimit : 0 }}" @disabled(!$canSell) value="{{ $canSell ? min($stockLimit, (int) old('items.'.$product->id, 0)) : 0 }}" name="items[{{ $product->id }}]" data-price="{{ $product->price }}" data-price-cents="{{ \App\Support\MoneyAmount::toCents((string) $product->price) }}">
+                        <input id="qty-{{ $product->id }}" type="number" inputmode="numeric" min="0" max="{{ $canSell ? config('booking_limits.quantity_per_food_item') : 0 }}" @disabled(!$canSell) value="{{ $canSell ? min((int) config('booking_limits.quantity_per_food_item'), (int) old('items.'.$product->id, 0)) : 0 }}" name="items[{{ $product->id }}]" data-price="{{ $product->price }}" data-price-cents="{{ \App\Support\MoneyAmount::toCents((string) $product->price) }}">
                         <button type="button" data-quantity-adjust="1" aria-label="Tăng số lượng {{ $product->name }}">+</button>
                     </div>
                     @if(auth()->user()->hasAdminPermission('foods.manage'))

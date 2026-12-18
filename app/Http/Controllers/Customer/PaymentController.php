@@ -14,7 +14,6 @@ use App\Services\BookingHoldService;
 use App\Services\PromotionService;
 use App\Services\MembershipService;
 use App\Services\PaymentAttemptService;
-use App\Services\InventoryAvailabilityService;
 use App\Payments\VnPayGateway;
 use App\Support\MoneyAmount;
 use Carbon\Carbon;
@@ -73,12 +72,6 @@ class PaymentController extends Controller
         if ($products->count() !== $quantities->count()
             || $quantities->contains(fn ($quantity) => $quantity > (int) config('booking_limits.quantity_per_food_item'))) {
             throw ValidationException::withMessages(['items' => 'Có sản phẩm không còn bán hoặc vượt số lượng. Vui lòng chọn lại combo.']);
-        }
-        try {
-            app(InventoryAvailabilityService::class)->assertAvailable((int) $showtime->room->cinema_id, $quantities->all());
-        } catch (ValidationException $exception) {
-            session()->forget(['booking.combo_items', 'booking.combo_total']);
-            return redirect()->route('booking.combo', $showtime)->with('error', $exception->getMessage());
         }
         $comboItems = $quantities->mapWithKeys(fn ($quantity, $id) => [$id => [
             'quantity' => $quantity, 'price' => (float) $products[$id]->price,
@@ -187,16 +180,6 @@ class PaymentController extends Controller
             }
         } else {
             $comboTotal = (float) session('booking.combo_total', 0);
-        }
-        try {
-            $selectedCombos = $realVnpay ? $comboItems : session('booking.combo_items', []);
-            app(InventoryAvailabilityService::class)->assertAvailable(
-                (int) $showtime->room->cinema_id,
-                collect($selectedCombos)->mapWithKeys(fn ($item, $id) => [(int) $id => (int) ($item['quantity'] ?? 0)])->all()
-            );
-        } catch (ValidationException $exception) {
-            session()->forget(['booking.combo_items', 'booking.combo_total']);
-            return redirect()->route('booking.combo', $showtime)->with('error', $exception->getMessage());
         }
         try {
             $quote = $this->promotionService->quote($promotion, $request->user(), $ticketTotal,

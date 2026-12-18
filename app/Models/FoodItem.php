@@ -19,13 +19,13 @@ class FoodItem extends Model
         self::STATUS_PAUSED => 'Ngưng bán',
     ];
 
-    public function saleStatus(?int $stockLimit = null): string
+    public function saleStatus(): string
     {
         if ($this->status !== self::STATUS_AVAILABLE) {
             return $this->status;
         }
 
-        return $stockLimit !== null && $stockLimit < 1 ? self::STATUS_OUT_OF_STOCK : self::STATUS_AVAILABLE;
+        return self::STATUS_AVAILABLE;
     }
 
     protected $fillable = [
@@ -40,7 +40,7 @@ class FoodItem extends Model
 
     protected function casts(): array
     {
-        return ['components' => 'array', 'is_hidden' => 'boolean', 'cost_price' => 'decimal:2', 'inventory_recipe_verified_at' => 'datetime'];
+        return ['components' => 'array', 'is_hidden' => 'boolean', 'cost_price' => 'decimal:2'];
     }
 
     public function imageUrl(): ?string
